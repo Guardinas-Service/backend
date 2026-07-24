@@ -1,0 +1,86 @@
+name: Deploy Guardians Backend
+
+# Builds the Spring Boot backend image, pushes it to Amazon ECR (private),
+# and triggers an AWS App Runner deployment.
+#
+#   push to main -> prod  (serves api.도메인.com)
+#   push to dev  -> dev   (serves dev-api.도메인.com)
+#
+# Feature branches (feat/*) intentionally do NOT auto-deploy.
+on:
+  push:
+    branches:
+      - main
+      - dev
+
+# Required for OIDC federation with AWS: GitHub mints a short-lived token that is
+# exchanged for temporary AWS credentials, so no long-lived access keys are stored here.
+# The IAM role and its trust policy (allowing this repo's OIDC subject) are provisioned
+# in Guardians-Infra (Terraform), NOT in this repository.
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  # Same AWS region as the rest of the Guardians stack (see application.yml).
+  AWS_REGION: ap-northeast-2
+  # Private ECR repository name. The full registry URI is resolved at runtime from the
+  # authenticated account (steps.ecr-login.outputs.registry), so no account ID is hardcoded.
+  ECR_REPOSITORY: guardians-backend
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Resolve deploy environment
+        id: env
+        run: |
+          if [ "${{ github.ref_name }}" = "main" ]; then
+            echo "environment=prod" >> "$GITHUB_OUTPUT"
+            echo "app_host=api.도메인.com" >> "$GITHUB_OUTPUT"
+            # Real service ARN comes from a GitHub secret (provisioned in Guardians-Infra).
+            echo "service_arn=${{ secrets.AWS_APP_RUNNER_SERVICE_ARN_PROD }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "environment=dev" >> "$GITHUB_OUTPUT"
+            echo "app_host=dev-api.도메인.com" >> "$GITHUB_OUTPUT"
+            echo "service_arn=${{ secrets.AWS_APP_RUNNER_SERVICE_ARN_DEV }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v2
+        with:
+          # OIDC assume-role: no static AWS keys. Create AWS_ROLE_ARN as a GitHub secret.
+          # The role + its GitHub OIDC trust relationship must be set up in AWS/Terraform
+          # (Guardians-Infra) separately — that is not this repository's responsibility.
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR (private)
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push Docker image
+        env:
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          IMAGE="$ECR_REGISTRY/$ECR_REPOSITORY"
+          echo "🚧 Building $IMAGE (tags: $IMAGE_TAG, latest)"
+          # Dockerfile and build context both live under ./guardians
+          docker build -t "$IMAGE:$IMAGE_TAG" -t "$IMAGE:latest" ./guardians
+          docker push "$IMAGE:$IMAGE_TAG"
+          docker push "$IMAGE:latest"
+
+      - name: Deploy to App Runner (${{ steps.env.outputs.environment }})
+        # Triggers a new App Runner rollout that pulls the freshly pushed :latest image.
+        # Assumes the App Runner service's source is this ECR repo. The service ARN is held
+        # in the GitHub secret AWS_APP_RUNNER_SERVICE_ARN_{PROD,DEV} (real ARNs provisioned
+        # in Guardians-Infra — never hardcode ARNs here).
+        # After rollout, the service serves ${{ steps.env.outputs.app_host }}.
+        run: |
+          aws apprunner start-deployment \
+            --service-arn "${{ steps.env.outputs.service_arn }}" \
+            --region "${{ env.AWS_REGION }}"
