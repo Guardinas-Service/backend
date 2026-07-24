@@ -83,6 +83,14 @@ aws:
     bucket: ${AWS_S3_BUCKET}
     default-profile-url: ${DEFAULT_PROFILE_URL}
 
+app:
+  cors:
+    # Comma-separated. Frontend now lives on a separate origin (Cloudflare Pages) in every
+    # environment, so set per-environment, e.g.:
+    #   prod: https://도메인.com
+    #   dev:  https://dev.도메인.com
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
