@@ -8,4 +8,6 @@ import java.util.Optional;
 public interface BadgePort {
     Optional<Badge> findByName(String name);
     List<Badge> findAll();
+    List<Badge> findAllWithCategory();
+    Badge save(Badge badge);
 }

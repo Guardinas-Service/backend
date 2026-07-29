@@ -57,13 +57,21 @@ public class WargameFacade {
 
     @Transactional
     public ResWargameListDto createWargame(String title, String description, Difficulty difficulty, int score,
-                                           Long categoryId, String dockerImageUrl, String fileUrl, String flag, Long adminId) {
+                                           Long categoryId, String dockerImageUrl, String fileUrl, String flag,
+                                           Long creatorId, Long adminId) {
         User admin = userPort.findById(adminId)
                 .orElseThrow(() -> new CustomException(ErrorCode.USER_NOT_FOUND));
 
         if (!admin.isAdmin()) {
             throw new CustomException(ErrorCode.PERMISSION_DENIED);
         }
+
+        // 출제자 미지정은 정상 케이스다. 등록자를 자동으로 출제자로 넣지 않는다
+        // (관리자가 남을 대신해 등록하는 경우 잘못된 귀속이 된다).
+        User creator = (creatorId == null)
+                ? null
+                : userPort.findById(creatorId)
+                        .orElseThrow(() -> new CustomException(ErrorCode.USER_NOT_FOUND));
 
         Category category = categoryPort.findById(categoryId)
                 .orElseThrow(() -> new CustomException(ErrorCode.NOT_VALID_ARGUMENT));
@@ -76,6 +84,7 @@ public class WargameFacade {
                 .dockerImageUrl(dockerImageUrl)
                 .fileUrl(fileUrl)
                 .category(category)
+                .creator(creator)
                 .createdAt(LocalDateTime.now())
                 .updatedAt(LocalDateTime.now())
                 .build();
@@ -101,26 +110,30 @@ public class WargameFacade {
 
     @Transactional
     public List<ResWargameListDto> getWargameList(Long userId) {
-        List<Wargame> wargames = wargamePort.findAllWithCategory();
-        List<Long> wargameIds = wargames.stream().map(Wargame::getId).toList();
+        return toListDtos(wargamePort.findAllWithCategory(), userId);
+    }
 
+    public List<ResWargameListDto> getWargamesByCreator(Long viewerUserId, Long creatorId) {
+        userPort.findById(creatorId)
+                .orElseThrow(() -> new CustomException(ErrorCode.USER_NOT_FOUND));
+
+        return toListDtos(wargamePort.findByCreatorId(creatorId), viewerUserId);
+    }
+
+    private List<ResWargameListDto> toListDtos(List<Wargame> wargames, Long viewerUserId) {
         Set<Long> solvedIds;
         Set<Long> bookmarkedIds;
         Set<Long> likedIds;
 
-        if (userId != null) {
-            solvedIds = solvedWargamePort.findWargameIdsByUserId(userId);
-            bookmarkedIds = bookmarkPort.findWargameIdsByUserId(userId);
-            likedIds = wargameLikePort.findWargameIdsByUserId(userId);
+        if (viewerUserId != null) {
+            solvedIds = solvedWargamePort.findWargameIdsByUserId(viewerUserId);
+            bookmarkedIds = bookmarkPort.findWargameIdsByUserId(viewerUserId);
+            likedIds = wargameLikePort.findWargameIdsByUserId(viewerUserId);
         } else {
             solvedIds = new HashSet<>();
             bookmarkedIds = new HashSet<>();
             likedIds = new HashSet<>();
         }
-
-        List<WargameFlag> flags = wargameFlagPort.findAllByWargameIdIn(wargameIds);
-        Map<Long, String> flagMap = flags.stream()
-                .collect(Collectors.toMap(f -> f.getWargame().getId(), WargameFlag::getFlag));
 
         return wargames.stream()
                 .map(w -> {

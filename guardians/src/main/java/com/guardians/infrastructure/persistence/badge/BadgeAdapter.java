@@ -23,4 +23,14 @@ public class BadgeAdapter implements BadgePort {
     public List<Badge> findAll() {
         return jpa.findAll();
     }
+
+    @Override
+    public List<Badge> findAllWithCategory() {
+        return jpa.findAllWithCategory();
+    }
+
+    @Override
+    public Badge save(Badge badge) {
+        return jpa.save(badge);
+    }
 }

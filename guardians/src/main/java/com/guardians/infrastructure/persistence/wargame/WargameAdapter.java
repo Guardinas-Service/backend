@@ -1,5 +1,6 @@
 package com.guardians.infrastructure.persistence.wargame;
 
+import com.guardians.domain.wargame.entity.Difficulty;
 import com.guardians.domain.wargame.entity.Wargame;
 import com.guardians.domain.wargame.port.HotWargameResult;
 import com.guardians.domain.wargame.port.WargamePort;
@@ -35,6 +36,21 @@ public class WargameAdapter implements WargamePort {
     @Override
     public List<Wargame> findByCategoryName(String categoryName) {
         return jpa.findByCategoryName(categoryName);
+    }
+
+    @Override
+    public List<Wargame> findByCreatorId(Long creatorId) {
+        return jpa.findByCreatorId(creatorId);
+    }
+
+    @Override
+    public List<String> findDistinctCategoryNames() {
+        return jpa.findDistinctCategoryNames();
+    }
+
+    @Override
+    public long countByDifficulty(Difficulty difficulty) {
+        return jpa.countByDifficulty(difficulty);
     }
 
     @Override

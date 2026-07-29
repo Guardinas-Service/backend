@@ -7,9 +7,10 @@ import com.guardians.domain.badge.port.BadgePort;
 import com.guardians.domain.badge.port.UserBadgePort;
 import com.guardians.domain.user.entity.User;
 import com.guardians.domain.user.port.UserPort;
-import com.guardians.domain.wargame.entity.CategoryType;
+import com.guardians.domain.wargame.entity.Category;
 import com.guardians.domain.wargame.entity.Difficulty;
 import com.guardians.domain.wargame.port.SolvedWargamePort;
+import com.guardians.domain.wargame.port.WargamePort;
 import com.guardians.dto.badge.res.ResUserBadgeDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -28,10 +29,13 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class BadgeFacade {
 
+    private static final long CATEGORY_MASTERY_THRESHOLD = 3;
+
     private final BadgePort badgePort;
     private final UserBadgePort userBadgePort;
     private final UserPort userPort;
     private final SolvedWargamePort solvedWargamePort;
+    private final WargamePort wargamePort;
 
     @Transactional
     public List<ResUserBadgeDto> getAllBadgesWithUserStatus(Long userId) {
@@ -94,8 +98,13 @@ public class BadgeFacade {
             assignBadgeIfNeeded(userId, BadgeType.WARGAME_MASTER);
         }
 
-        long hardCount = solvedWargamePort.countByUserAndWargameDifficulty(user, Difficulty.HARD);
-        if (hardCount >= 3 && !owned.contains(BadgeType.HELL_SURVIVOR.getDisplayName())) {
+        // "HARD 문제를 전부 풀었는가". 예전에는 리터럴 3이었는데 카탈로그에 HARD가 1개뿐이라
+        // 아무도 달성할 수 없었다. 카탈로그에서 개수를 세면 문제가 늘어도 자동으로 따라간다.
+        // hardTotal == 0이면 hardSolved >= 0이 항상 참이라 전원 지급되므로 반드시 걸러야 한다.
+        long hardTotal = wargamePort.countByDifficulty(Difficulty.HARD);
+        long hardSolved = solvedWargamePort.countByUserAndWargameDifficulty(user, Difficulty.HARD);
+        if (hardTotal > 0 && hardSolved >= hardTotal
+                && !owned.contains(BadgeType.HELL_SURVIVOR.getDisplayName())) {
             assignBadgeIfNeeded(userId, BadgeType.HELL_SURVIVOR);
         }
 
@@ -105,39 +114,25 @@ public class BadgeFacade {
                         row -> (Long) row[1]
                 ));
 
-        if (categoryCountMap.getOrDefault(CategoryType.WEB.getDisplayName(), 0L) >= 3
-                && !owned.contains(BadgeType.WEB_HACKER.getDisplayName())) {
-            assignBadgeIfNeeded(userId, BadgeType.WEB_HACKER);
+        // 카테고리 마스터리 뱃지: 어떤 카테고리를 대상으로 하는지는 Badge.category(DB)가 결정한다.
+        // 카테고리를 추가/개편해도 이 코드는 그대로고, badges.category_id만 연결하면 된다.
+        for (Badge badge : badgePort.findAllWithCategory()) {
+            Category target = badge.getCategory();
+            if (target == null || owned.contains(badge.getName())) continue;
+
+            if (categoryCountMap.getOrDefault(target.getName(), 0L) >= CATEGORY_MASTERY_THRESHOLD) {
+                award(userId, badge);
+            }
         }
 
-        if (categoryCountMap.getOrDefault(CategoryType.FORENSIC.getDisplayName(), 0L) >= 3
-                && !owned.contains(BadgeType.DIGITAL_TRACKER.getDisplayName())) {
-            assignBadgeIfNeeded(userId, BadgeType.DIGITAL_TRACKER);
-        }
-
-        if (categoryCountMap.getOrDefault(CategoryType.CRYPTO.getDisplayName(), 0L) >= 3
-                && !owned.contains(BadgeType.CRYPTO_BREAKER.getDisplayName())) {
-            assignBadgeIfNeeded(userId, BadgeType.CRYPTO_BREAKER);
-        }
-
-        if (categoryCountMap.getOrDefault(CategoryType.BRUTE_FORCE.getDisplayName(), 0L) >= 3
-                && !owned.contains(BadgeType.BRUTE_FORCER.getDisplayName())) {
-            assignBadgeIfNeeded(userId, BadgeType.BRUTE_FORCER);
-        }
-
-        if (categoryCountMap.getOrDefault(CategoryType.SOURCE_LEAK.getDisplayName(), 0L) >= 3
-                && !owned.contains(BadgeType.LEAK_INTRUDER.getDisplayName())) {
-            assignBadgeIfNeeded(userId, BadgeType.LEAK_INTRUDER);
-        }
-
-        Set<String> allCategories = Set.of(
-                CategoryType.WEB.getDisplayName(),
-                CategoryType.FORENSIC.getDisplayName(),
-                CategoryType.CRYPTO.getDisplayName(),
-                CategoryType.BRUTE_FORCE.getDisplayName(),
-                CategoryType.SOURCE_LEAK.getDisplayName()
-        );
-        if (categoryCountMap.keySet().containsAll(allCategories) && !owned.contains(BadgeType.EXPLORER.getDisplayName())) {
+        // EXPLORER: "모든 카테고리를 1개 이상 풀었는가". 여기서 '모든 카테고리'는
+        // Category 테이블 전체가 아니라 실제로 워게임이 들어있는 카테고리만이다.
+        // 워게임이 0개인 카테고리(구 카테고리 잔존, 신규 시드 직후 등)를 포함시키면
+        // 아무도 달성할 수 없는 뱃지가 되기 때문이다.
+        List<String> populatedCategories = wargamePort.findDistinctCategoryNames();
+        if (!populatedCategories.isEmpty()
+                && categoryCountMap.keySet().containsAll(populatedCategories)
+                && !owned.contains(BadgeType.EXPLORER.getDisplayName())) {
             assignBadgeIfNeeded(userId, BadgeType.EXPLORER);
         }
 
@@ -171,11 +166,16 @@ public class BadgeFacade {
 
     @Transactional
     public void assignBadgeIfNeeded(Long userId, BadgeType badgeType) {
-        User user = userPort.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
-
         Badge badge = badgePort.findByName(badgeType.getDisplayName())
                 .orElseThrow(() -> new IllegalArgumentException("Badge not found: " + badgeType.getDisplayName()));
+
+        award(userId, badge);
+    }
+
+    @Transactional
+    public void award(Long userId, Badge badge) {
+        User user = userPort.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
         if (userBadgePort.existsByUserAndBadge(user, badge)) return;
 

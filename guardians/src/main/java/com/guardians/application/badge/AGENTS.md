@@ -19,7 +19,9 @@ None.
 ### Working In This Directory
 - `checkAndAssignBadges` and `checkAndAssignFirstBloodBadge` are called from `application.wargame.WargameFacade.submitFlag(...)` after a correct, first-time solve — this is a deliberate cross-Facade dependency (`WargameFacade` injects `BadgeFacade`) documented as a trade-off in `WargameFacade`'s source comments, pending a possible future domain-event refactor.
 - Badge condition logic currently lives inline in this Facade (`checkAndAssignBadges`) rather than in a `domain.badge` domain service — `REFACTORING_REPORT.md` §6.5/§8 flags this as worth extracting into a `BadgePolicyEvaluator` domain service if badge rules change frequently. Consider that extraction if adding many new conditions here starts to feel unwieldy.
-- Badge display names come from the `domain.badge.entity.BadgeType` enum (`getDisplayName()`), and category names from `domain.wargame.entity.CategoryType` — keep both in sync when adding a new badge/category.
+- Badge display names come from the `domain.badge.entity.BadgeType` enum (`getDisplayName()`), and `badges.name` rows must match them or `assignBadgeIfNeeded` throws.
+- Category-mastery badges are **data-driven**: a badge targets a category via the nullable `Badge.category` FK, not via code. Adding a category needs no change here — just point a `Badge` row at it (`badges.category_id`). A badge with `category == null` is category-independent (BEGINNER, FIRST_BLOOD, …) and is skipped by the mastery loop. The old `CategoryType` enum that hardcoded this pairing has been deleted.
+- `EXPLORER` means "solved ≥1 in every category that actually contains a wargame" (`WargamePort.findDistinctCategoryNames()`), **not** every row in `categories`. Empty categories are excluded deliberately — including them would make the badge permanently unearnable whenever a category exists with no challenges.
 
 ### Testing Requirements
 No dedicated unit tests. `checkAndAssignBadges` has many independent branches (7+ conditions) and would benefit from Port-mock-based unit tests given its complexity.

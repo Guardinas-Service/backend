@@ -5,6 +5,7 @@ import com.guardians.domain.wargame.port.CategoryPort;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -21,5 +22,15 @@ public class CategoryAdapter implements CategoryPort {
     @Override
     public Optional<Category> findByName(String name) {
         return jpa.findByName(name);
+    }
+
+    @Override
+    public List<Category> findAll() {
+        return jpa.findAll();
+    }
+
+    @Override
+    public Category save(Category category) {
+        return jpa.save(category);
     }
 }

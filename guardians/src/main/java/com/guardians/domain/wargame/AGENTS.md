@@ -9,7 +9,7 @@ The core CTF-challenge domain: wargames, flags, solve records, bookmarks, likes,
 ## Subdirectories
 | Directory | Purpose |
 |-----------|---------|
-| [entity/](entity/AGENTS.md) | `Wargame`, `WargameFlag`, `SolvedWargame`(+`SolvedWargameId`), `Bookmark`(+`BookmarkId`), `WargameLike`, `Review`, `Category`, `CategoryType`, `Difficulty` |
+| [entity/](entity/AGENTS.md) | `Wargame`, `WargameFlag`, `SolvedWargame`(+`SolvedWargameId`), `Bookmark`(+`BookmarkId`), `WargameLike`, `Review`, `Category`, `Difficulty`, `RunningPod`(+`PodType`) |
 | [port/](port/AGENTS.md) | `WargamePort`, `WargameFlagPort`, `SolvedWargamePort`, `BookmarkPort`, `WargameLikePort`, `ReviewPort`, `CategoryPort`, `KubernetesPodPort`, plus result-carrier types `HotWargameResult`, `PodStatus`, `RunningPodInfo` |
 | [service/](service/AGENTS.md) | `WargameDomainService` — flag-correctness comparison |
 

@@ -15,7 +15,7 @@ JPA entities for the wargame domain — the widest domain package in the codebas
 | `Bookmark.java` / `BookmarkId.java` | `@Entity` with `@IdClass(BookmarkId.class)` — composite-key bookmark record for a `(User, Wargame)` pair. |
 | `WargameLike.java` | `@Entity implements Serializable` — like record for a `Wargame` by a `User`. |
 | `Review.java` | `@Entity` — a review left by a `User` on a `Wargame`. |
-| `Category.java` / `CategoryType.java` | `@Entity` + `enum` — wargame category and its type classification. |
+| `Category.java` | `@Entity` — wargame category (`name` unique, `description`). The `categories` table is the single source of truth for the taxonomy; seeded on boot by `config/CategorySeeder`. The former `CategoryType` enum that mirrored these names in code has been deleted. |
 | `Difficulty.java` | `enum` — challenge difficulty level. |
 
 ## For AI Agents

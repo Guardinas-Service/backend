@@ -4,9 +4,11 @@ import com.guardians.domain.board.port.BoardPort;
 import com.guardians.domain.user.entity.UserStats;
 import com.guardians.domain.user.port.UserPort;
 import com.guardians.domain.user.port.UserStatsPort;
+import com.guardians.domain.wargame.entity.Category;
 import com.guardians.domain.wargame.entity.SolvedWargame;
 import com.guardians.domain.wargame.entity.Wargame;
 import com.guardians.domain.wargame.port.BookmarkPort;
+import com.guardians.domain.wargame.port.CategoryPort;
 import com.guardians.domain.wargame.port.ReviewPort;
 import com.guardians.domain.wargame.port.SolvedWargamePort;
 import com.guardians.domain.wargame.port.WargamePort;
@@ -35,6 +37,7 @@ public class RankingFacade {
     private final BoardPort boardPort;
     private final ReviewPort reviewPort;
     private final WargamePort wargamePort;
+    private final CategoryPort categoryPort;
 
     @Transactional(readOnly = true)
     public ResProfileDto getProfile(Long userId) {
@@ -120,7 +123,10 @@ public class RankingFacade {
 
     @Transactional(readOnly = true)
     public List<ResRadarChartDto.CategoryScore> calculateRadarChart(Long userId) {
-        List<String> categories = List.of("Web", "Crypto", "Forensic", "BruteForce", "SourceLeak");
+        // 카테고리 목록은 DB가 유일한 출처다. 카테고리를 추가/개편하면 레이더 축도 자동으로 따라간다.
+        List<String> categories = categoryPort.findAll().stream()
+                .map(Category::getName)
+                .toList();
         List<ResRadarChartDto.CategoryScore> scores = new ArrayList<>();
 
         for (String category : categories) {

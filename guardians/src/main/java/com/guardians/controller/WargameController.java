@@ -32,7 +32,7 @@ public class WargameController {
             HttpSession session
     ) {
         Long userId = SessionUtil.requireAdmin(session);
-        ResWargameListDto created = wargameFacade.createWargame(request.getTitle(), request.getDescription(), request.getDifficulty(), request.getScore(), request.getCategoryId(), request.getDockerImageUrl(), request.getFileUrl(), request.getFlag(), userId);
+        ResWargameListDto created = wargameFacade.createWargame(request.getTitle(), request.getDescription(), request.getDifficulty(), request.getScore(), request.getCategoryId(), request.getDockerImageUrl(), request.getFileUrl(), request.getFlag(), request.getCreatorId(), userId);
         return ResponseEntity.ok(ResWrapper.resSuccess("[관리자] 워게임 생성 성공", created));
     }
 
@@ -53,6 +53,19 @@ public class WargameController {
 
         List<ResWargameListDto> result = wargameFacade.getWargameList(userId);
         return ResponseEntity.ok(ResWrapper.resList("워게임 목록 조회 성공", result, result.size()));
+    }
+
+    // "/creator/{creatorId}"는 두 세그먼트라 한 세그먼트인 "/{wargameId}"와 충돌하지 않는다.
+    @GetMapping("/creator/{creatorId}")
+    public ResponseEntity<ResWrapper<?>> getWargamesByCreator(
+            @PathVariable Long creatorId,
+            HttpServletRequest request
+    ) {
+        HttpSession session = request.getSession(false);
+        Long viewerUserId = SessionUtil.getUserIdOrNull(session);
+
+        List<ResWargameListDto> result = wargameFacade.getWargamesByCreator(viewerUserId, creatorId);
+        return ResponseEntity.ok(ResWrapper.resList("출제자별 워게임 목록 조회 성공", result, result.size()));
     }
 
     @GetMapping("/{wargameId}")

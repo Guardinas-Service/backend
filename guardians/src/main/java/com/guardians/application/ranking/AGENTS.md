@@ -18,7 +18,7 @@ None.
 
 ### Working In This Directory
 - `getAllRanks` computes rank by sequential iteration in application code (`currentRank++`), while `getUserStats` uses a SQL window function (`RANK() OVER (...)`) via `UserStatsPort.findUserRankByUserId`. These two ranking mechanisms could disagree under concurrent score updates — if consistency between the leaderboard and a single user's rank becomes an issue, unify on the window-function approach.
-- `calculateRadarChart`'s category list (`"Web", "Crypto", "Forensic", "BruteForce", "SourceLeak"`) is a hardcoded `List<String>` literal rather than derived from `domain.wargame.entity.CategoryType` — keep these in sync manually if categories change.
+- `calculateRadarChart` derives its category list from `CategoryPort.findAll()` (the `categories` table), so radar axes follow whatever categories exist — no manual sync needed. This previously was a hardcoded `List.of("Web", "Crypto", "Forensic", "BruteForce", "SourceLeak")` that had to be kept in step with the (now deleted) `CategoryType` enum; that hazard is resolved. Note the chart shows an axis at 0 for a category with no wargames.
 - `updateAllUserSolvedCounts` looks like a maintenance/batch operation (not obviously wired to a scheduler in this package) — check `config/` or an external cron/Jenkins job before assuming it runs automatically.
 
 ### Testing Requirements

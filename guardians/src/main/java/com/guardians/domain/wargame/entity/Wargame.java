@@ -1,6 +1,7 @@
 package com.guardians.domain.wargame.entity;
 
 import com.guardians.domain.board.entity.Question;
+import com.guardians.domain.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -42,6 +43,12 @@ public class Wargame {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "category_id")
     private Category category;
+
+    // 출제자. 이 기능 도입 이전에 등록된 워게임은 출제자가 없으므로 nullable이어야 한다
+    // (ddl-auto=update는 이미 행이 있는 테이블에 NOT NULL 컬럼을 추가하지 못한다).
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "creator_id", foreignKey = @ForeignKey(name = "fk_wargames_creator"))
+    private User creator;
 
     @Column(name = "created_at")
     private LocalDateTime createdAt;

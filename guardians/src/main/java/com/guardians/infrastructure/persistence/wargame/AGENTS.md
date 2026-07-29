@@ -9,8 +9,8 @@ JPA persistence adapters for the wargame (CTF challenge) domain: wargames themse
 ## Key Files
 | File | Description |
 |------|-------------|
-| `WargameAdapter.java` | Implements `domain/wargame/port/WargamePort`. `findAllWithCategory()`, `findById(id)`, `findByIdWithCategory(id)`, `findByCategoryName(name)`, `findHotWargames(Pageable)` (returns `Page<HotWargameResult>`), `save`, `delete`. |
-| `JpaWargameRepository.java` | `extends JpaRepository<Wargame, Long>` with `@Query`/derived methods for category joins and hot-wargame ranking. |
+| `WargameAdapter.java` | Implements `domain/wargame/port/WargamePort`. `findAllWithCategory()`, `findById(id)`, `findByIdWithCategory(id)`, `findByCategoryName(name)`, `findByCreatorId(creatorId)`, `findHotWargames(Pageable)` (returns `Page<HotWargameResult>`), `save`, `delete`. |
+| `JpaWargameRepository.java` | `extends JpaRepository<Wargame, Long>` with `@Query`/derived methods for category joins, creator lookup, and hot-wargame ranking. `Wargame.creator` is nullable, so list/detail queries use `LEFT JOIN FETCH w.creator` — an inner join would silently drop every pre-attribution wargame. `open-in-view: false`, so anything reaching `ResWargameListDto.fromEntity` must have creator fetched eagerly. |
 | `CategoryAdapter.java` / `JpaCategoryRepository.java` | Wargame category CRUD. |
 | `WargameFlagAdapter.java` / `JpaWargameFlagRepository.java` | Flag storage/lookup for submission validation. |
 | `WargameLikeAdapter.java` / `JpaWargameLikeRepository.java` | Per-user wargame like tracking. |

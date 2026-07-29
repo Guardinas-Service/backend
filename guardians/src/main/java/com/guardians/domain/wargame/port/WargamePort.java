@@ -1,5 +1,6 @@
 package com.guardians.domain.wargame.port;
 
+import com.guardians.domain.wargame.entity.Difficulty;
 import com.guardians.domain.wargame.entity.Wargame;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -12,6 +13,9 @@ public interface WargamePort {
     Optional<Wargame> findById(Long id);
     Optional<Wargame> findByIdWithCategory(Long id);
     List<Wargame> findByCategoryName(String categoryName);
+    List<Wargame> findByCreatorId(Long creatorId);
+    List<String> findDistinctCategoryNames();
+    long countByDifficulty(Difficulty difficulty);
     Page<HotWargameResult> findHotWargames(Pageable pageable);
     Wargame save(Wargame wargame);
     void delete(Wargame wargame);
