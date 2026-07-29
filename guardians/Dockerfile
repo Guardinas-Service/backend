@@ -34,6 +34,9 @@ RUN apt-get update && apt-get install -y ca-certificates && \
 
 WORKDIR /app
 
+# LocalDateTime.now()가 KST 벽시계와 일치하도록 컨테이너 타임존 고정
+ENV TZ=Asia/Seoul
+
 # 앱 JAR 복사
 COPY --from=build /app/build/libs/guardians-0.0.1-SNAPSHOT.jar /app/app.jar
 

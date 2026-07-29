@@ -4,9 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guardians.dto.wargame.req.ReqSubmitFlagDto;
 import com.guardians.dto.wargame.res.ResSubmitFlagDto;
 import com.guardians.dto.wargame.res.ResWargameListDto;
-import com.guardians.service.wargame.KubernetesKaliPodServiceImpl;
-import com.guardians.service.wargame.KubernetesPodService;
-import com.guardians.service.wargame.WargameService;
+import com.guardians.application.wargame.WargameFacade;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,13 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class WargameControllerTest {
 
     @Mock
-    private WargameService wargameService;
-
-    @Mock
-    private KubernetesPodService kubernetesPodService;
-
-    @Mock
-    private KubernetesKaliPodServiceImpl kubernetesKaliPodService;
+    private WargameFacade wargameFacade;
 
     @InjectMocks
     private WargameController wargameController;
@@ -66,7 +58,7 @@ class WargameControllerTest {
                         .build()
         );
 
-        given(wargameService.getWargameList(null)).willReturn(mockList);
+        given(wargameFacade.getWargameList(null)).willReturn(mockList);
 
         mockMvc.perform(get("/api/wargames"))
                 .andExpect(status().isOk())
@@ -88,7 +80,7 @@ class WargameControllerTest {
                 .title("Wargame Detail")
                 .build();
 
-        given(wargameService.getWargameById(userId, wargameId)).willReturn(dto);
+        given(wargameFacade.getWargameById(userId, wargameId)).willReturn(dto);
 
         mockMvc.perform(get("/api/wargames/{wargameId}", wargameId).session(session))
                 .andExpect(status().isOk())
@@ -114,7 +106,7 @@ class WargameControllerTest {
                 .message("정답입니다!")
                 .build();
 
-        given(wargameService.submitFlag(userId, wargameId, flag)).willReturn(resultDto);
+        given(wargameFacade.submitFlag(userId, wargameId, flag)).willReturn(resultDto);
 
         mockMvc.perform(post("/api/wargames/{id}/submit", wargameId)
                         .contentType(MediaType.APPLICATION_JSON)

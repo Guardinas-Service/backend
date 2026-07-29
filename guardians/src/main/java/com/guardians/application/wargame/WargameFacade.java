@@ -12,12 +12,17 @@ import com.guardians.dto.wargame.res.*;
 import com.guardians.exception.CustomException;
 import com.guardians.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -27,6 +32,12 @@ import java.util.stream.Collectors;
 public class WargameFacade {
 
     private static final String WARGAME_NAMESPACE = "ns-wargame";
+    private static final Duration POD_TTL = Duration.ofMinutes(30);
+    private static final Duration POD_EXTENSION = Duration.ofMinutes(10);
+    // KubernetesPodAdapter.getPodStatus가 파드 부재/종료를 나타낼 때 쓰는 문자열과 맞춰야 한다.
+    private static final String POD_STATUS_NOT_FOUND = "Not Found";
+    private static final int URL_TOKEN_BYTES = 16;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final WargamePort wargamePort;
     private final WargameFlagPort wargameFlagPort;
@@ -36,6 +47,7 @@ public class WargameFacade {
     private final ReviewPort reviewPort;
     private final CategoryPort categoryPort;
     private final KubernetesPodPort kubernetesPodPort;
+    private final RunningPodPort runningPodPort;
     private final UserPort userPort;
     private final UserStatsPort userStatsPort;
     private final WargameDomainService wargameDomainService;
@@ -314,40 +326,210 @@ public class WargameFacade {
 
     @Transactional
     public Map<String, String> startWargamePod(Long userId, Long wargameId) {
+        Optional<RunningPod> existing = runningPodPort.findByUserIdAndPodType(userId, PodType.WARGAME);
+        if (existing.isPresent()) {
+            RunningPod running = existing.get();
+            if (isPodAlive(running.getPodName())) {
+                if (!running.getWargameId().equals(wargameId)) {
+                    throw new CustomException(ErrorCode.WARGAME_POD_ALREADY_RUNNING);
+                }
+                return Map.of(
+                        "podName", running.getPodName(),
+                        "url", publicUrl(running.getUrlToken()),
+                        "expiresAt", toIso(running.getExpiresAt())
+                );
+            }
+            // 파드가 이미 죽었다면(퇴거/OOM/activeDeadlineSeconds) 추적 행만 유령으로 남아
+            // 1인 1파드 제한에 사용자가 영구히 갇힌다. 딸린 Kali까지 정리하고 새로 만든다.
+            runningPodPort.deleteByUserIdAndPodType(userId, PodType.WARGAME);
+            stopKaliPodTargeting(userId, running.getWargameId());
+        }
+
         String podName = "wargame-" + userId + "-" + wargameId;
-        kubernetesPodPort.createWargamePod(podName, wargameId, userId, WARGAME_NAMESPACE);
-        String url = String.format("https://%d-%d.wargames.bee-guardians.com", wargameId, userId);
-        return Map.of("podName", podName, "url", url);
+        String urlToken = generateUrlToken();
+        kubernetesPodPort.createWargamePod(podName, wargameId, userId, WARGAME_NAMESPACE, urlToken);
+
+        LocalDateTime now = LocalDateTime.now();
+        RunningPod saved = saveOrConflict(RunningPod.builder()
+                .userId(userId)
+                .podType(PodType.WARGAME)
+                .wargameId(wargameId)
+                .podName(podName)
+                .urlToken(urlToken)
+                .startedAt(now)
+                .expiresAt(now.plus(POD_TTL))
+                .build(), ErrorCode.WARGAME_POD_ALREADY_RUNNING);
+
+        return Map.of(
+                "podName", podName,
+                "url", publicUrl(saved.getUrlToken()),
+                "expiresAt", toIso(saved.getExpiresAt())
+        );
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Map<String, Object> stopWargamePod(Long userId, Long wargameId) {
-        String podName = "wargame-" + userId + "-" + wargameId;
+        // 요청 파라미터로 파드명을 재조립하면, 엉뚱한 wargameId로 들어온 stop 요청이
+        // 실제로 돌고 있는 다른 워게임의 추적 행을 지워 파드를 미아로 만든다. 행을 먼저 검증한다.
+        RunningPod running = runningPodPort.findByUserIdAndPodType(userId, PodType.WARGAME)
+                .filter(pod -> pod.getWargameId().equals(wargameId))
+                .orElseThrow(() -> new CustomException(ErrorCode.POD_NOT_RUNNING));
+
+        String podName = running.getPodName();
         boolean deleted = kubernetesPodPort.deleteWargamePod(podName, WARGAME_NAMESPACE);
+
+        runningPodPort.deleteByUserIdAndPodType(userId, PodType.WARGAME);
+        stopKaliPodTargeting(userId, wargameId);
+
+        String url = publicUrl(running.getUrlToken());
         if (deleted) {
-            return Map.of("podName", podName, "url", kubernetesPodPort.generateIngressUrl(podName));
+            return Map.of("podName", podName, "url", url);
         } else {
             return Map.of("podName", podName);
         }
     }
 
-    public PodStatus getWargamePodStatus(Long userId, Long wargameId) {
+    public Map<String, Object> getWargamePodStatus(Long userId, Long wargameId) {
         String podName = "wargame-" + userId + "-" + wargameId;
-        return kubernetesPodPort.getPodStatus(podName, WARGAME_NAMESPACE);
+        PodStatus status = kubernetesPodPort.getPodStatus(podName, WARGAME_NAMESPACE);
+        Optional<RunningPod> running = runningPodPort.findByUserIdAndPodType(userId, PodType.WARGAME)
+                .filter(pod -> pod.getWargameId().equals(wargameId));
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("status", Optional.ofNullable(status.status()).orElse("UNKNOWN"));
+        result.put("url", running.map(pod -> publicUrl(pod.getUrlToken())).orElse(""));
+        result.put("expiresAt", running.map(pod -> toIso(pod.getExpiresAt())).orElse(""));
+        return result;
     }
 
     @Transactional
-    public String startKaliPod(Long userId) {
-        kubernetesPodPort.createKaliPod(userId, WARGAME_NAMESPACE);
-        return String.format("https://kali-%d.wargames.bee-guardians.com", userId);
+    public Map<String, String> startKaliPod(Long userId) {
+        Optional<RunningPod> existingKali = runningPodPort.findByUserIdAndPodType(userId, PodType.KALI);
+        if (existingKali.isPresent()) {
+            RunningPod running = existingKali.get();
+            return Map.of(
+                    "url", publicUrl(running.getUrlToken()),
+                    "expiresAt", toIso(running.getExpiresAt()),
+                    "internalTarget", kubernetesPodPort.internalServiceDns(userId, running.getWargameId(), WARGAME_NAMESPACE)
+            );
+        }
+
+        RunningPod target = runningPodPort.findByUserIdAndPodType(userId, PodType.WARGAME)
+                .orElseThrow(() -> new CustomException(ErrorCode.NO_ACTIVE_WARGAME_TARGET));
+
+        String urlToken = generateUrlToken();
+        kubernetesPodPort.createKaliPod(userId, WARGAME_NAMESPACE, target.getPodName(), urlToken);
+
+        LocalDateTime now = LocalDateTime.now();
+        RunningPod saved = saveOrConflict(RunningPod.builder()
+                .userId(userId)
+                .podType(PodType.KALI)
+                .wargameId(target.getWargameId())
+                .podName("kali-" + userId)
+                .urlToken(urlToken)
+                .startedAt(now)
+                .expiresAt(now.plus(POD_TTL))
+                .build(), ErrorCode.KALI_POD_ALREADY_RUNNING);
+
+        return Map.of(
+                "url", publicUrl(saved.getUrlToken()),
+                "expiresAt", toIso(saved.getExpiresAt()),
+                "internalTarget", kubernetesPodPort.internalServiceDns(userId, target.getWargameId(), WARGAME_NAMESPACE)
+        );
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean stopKaliPod(Long userId) {
-        return kubernetesPodPort.deleteKaliPod(userId, WARGAME_NAMESPACE);
+        boolean deleted = kubernetesPodPort.deleteKaliPod(userId, WARGAME_NAMESPACE);
+        runningPodPort.deleteByUserIdAndPodType(userId, PodType.KALI);
+        return deleted;
     }
 
-    public PodStatus getKaliPodStatus(Long userId) {
-        return kubernetesPodPort.getKaliPodStatus(userId, WARGAME_NAMESPACE);
+    public Map<String, Object> getKaliPodStatus(Long userId) {
+        PodStatus status = kubernetesPodPort.getKaliPodStatus(userId, WARGAME_NAMESPACE);
+        Optional<RunningPod> running = runningPodPort.findByUserIdAndPodType(userId, PodType.KALI);
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("status", Optional.ofNullable(status.status()).orElse("UNKNOWN"));
+        result.put("url", running.map(pod -> publicUrl(pod.getUrlToken())).orElse(""));
+        result.put("expiresAt", running.map(pod -> toIso(pod.getExpiresAt())).orElse(""));
+        result.put("internalTarget", running
+                .map(pod -> kubernetesPodPort.internalServiceDns(userId, pod.getWargameId(), WARGAME_NAMESPACE))
+                .orElse(""));
+        return result;
+    }
+
+    @Transactional
+    public Map<String, String> extendWargamePod(Long userId, Long wargameId) {
+        RunningPod running = runningPodPort.findByUserIdAndPodType(userId, PodType.WARGAME)
+                .filter(pod -> pod.getWargameId().equals(wargameId))
+                .orElseThrow(() -> new CustomException(ErrorCode.POD_NOT_RUNNING));
+
+        return Map.of("podName", running.getPodName(), "expiresAt", extend(running));
+    }
+
+    @Transactional
+    public Map<String, String> extendKaliPod(Long userId) {
+        RunningPod running = runningPodPort.findByUserIdAndPodType(userId, PodType.KALI)
+                .orElseThrow(() -> new CustomException(ErrorCode.POD_NOT_RUNNING));
+
+        return Map.of("podName", running.getPodName(), "expiresAt", extend(running));
+    }
+
+    private String extend(RunningPod running) {
+        LocalDateTime now = LocalDateTime.now();
+        // 리퍼 주기(1분)에 걸친 파드는 만료 시각이 이미 과거일 수 있으므로 현재 시각을 하한으로 삼는다.
+        LocalDateTime base = running.getExpiresAt().isAfter(now) ? running.getExpiresAt() : now;
+        LocalDateTime extended = base.plus(POD_EXTENSION);
+
+        // 무제한 연장을 허용하면 kubelet이 activeDeadlineSeconds로 파드를 죽인 뒤에도
+        // 추적 행은 미래 만료 시각을 들고 살아남아 리퍼에게 영영 안 보이게 된다.
+        if (extended.isAfter(running.getStartedAt().plus(KubernetesPodPort.POD_MAX_LIFETIME))) {
+            throw new CustomException(ErrorCode.POD_MAX_LIFETIME_EXCEEDED);
+        }
+
+        running.setExpiresAt(extended);
+        runningPodPort.save(running);
+        return toIso(extended);
+    }
+
+    private RunningPod saveOrConflict(RunningPod pod, ErrorCode onConflict) {
+        try {
+            return runningPodPort.save(pod);
+        } catch (DataIntegrityViolationException e) {
+            // (user_id, pod_type) 유니크 제약 위반 = 동시 요청 경쟁에서 진 쪽. 500 대신 409로 돌려준다.
+            throw new CustomException(onConflict);
+        }
+    }
+
+    private boolean isPodAlive(String podName) {
+        return !POD_STATUS_NOT_FOUND.equals(kubernetesPodPort.getPodStatus(podName, WARGAME_NAMESPACE).status());
+    }
+
+    // LocalDateTime.toString()은 오프셋이 없어 클라이언트가 자기 로컬 시간대 기준으로 해석해버린다.
+    // 서버 컨테이너 TZ와 무관하게 같은 순간을 가리키도록 절대 시각으로 직렬화한다.
+    private String toIso(LocalDateTime dt) {
+        return dt.atZone(ZoneId.systemDefault()).toInstant().toString();
+    }
+
+    private void stopKaliPodTargeting(Long userId, Long wargameId) {
+        runningPodPort.findByUserIdAndPodType(userId, PodType.KALI)
+                .filter(kali -> kali.getWargameId().equals(wargameId))
+                .ifPresent(kali -> {
+                    kubernetesPodPort.deleteKaliPod(userId, WARGAME_NAMESPACE);
+                    runningPodPort.deleteByUserIdAndPodType(userId, PodType.KALI);
+                });
+    }
+
+    private String publicUrl(String urlToken) {
+        return "https://" + urlToken + KubernetesPodPort.WARGAME_DOMAIN_SUFFIX;
+    }
+
+    // 공개 URL을 추측으로 열거할 수 없게 하는 값이므로 반드시 SecureRandom이어야 한다.
+    // 소문자 16진수 32자(128비트) — DNS 레이블 문법(소문자 영숫자)에 그대로 맞는다.
+    private String generateUrlToken() {
+        byte[] bytes = new byte[URL_TOKEN_BYTES];
+        SECURE_RANDOM.nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
     }
 }

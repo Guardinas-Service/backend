@@ -26,6 +26,11 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
     private final WargamePort wargamePort;
 
     private static final String KALI_IMAGE = "public.ecr.aws/i7t0x0a1/gaurdians/wargames:kali";
+    private static final int WARGAME_CONTAINER_PORT = 8000;
+    // 앱 레벨 reaper가 expiresAt의 실제 집행자이고, 이 값은 reaper가 죽었을 때만 동작하는 최후의 안전망이다.
+    // 연장 상한(POD_MAX_LIFETIME)보다 유예분만큼 뒤에 두어야 정상 상황에서 kubelet이 먼저 끼어들지 않는다.
+    private static final long POD_TTL_SECONDS =
+            KubernetesPodPort.POD_MAX_LIFETIME.plusMinutes(5).toSeconds();
 
     private KubernetesClient getK8sClient() {
         if ("true".equalsIgnoreCase(System.getenv("IN_CLUSTER"))) {
@@ -43,13 +48,14 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
     }
 
     @Override
-    public void createWargamePod(String podName, Long wargameId, Long userId, String namespace) {
+    public void createWargamePod(String podName, Long wargameId, Long userId, String namespace, String urlToken) {
         try (KubernetesClient client = getK8sClient()) {
             Wargame wargame = wargamePort.findById(wargameId)
                     .orElseThrow(() -> new IllegalArgumentException("해당 워게임이 존재하지 않습니다."));
             String imageName = wargame.getDockerImageUrl();
 
             if (client.pods().inNamespace(namespace).withName(podName).get() != null) {
+                // deleteWargamePod이 NetworkPolicy까지 마지막에 정리하므로 재생성 경로도 함께 커버된다.
                 deleteWargamePod(podName, namespace);
 
                 int retry = 0;
@@ -66,65 +72,76 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
                 if (retry == 10) throw new RuntimeException("기존 인스턴스 삭제 지연");
             }
 
-            Pod pod = new PodBuilder()
-                    .withNewMetadata().withName(podName).addToLabels("app", podName).endMetadata()
-                    .withNewSpec()
-                    .addNewContainer()
-                    .withName("main")
-                    .withImage(imageName)
-                    .withImagePullPolicy("Always")
-                    .addNewPort().withContainerPort(8000).endPort()
-                    .withNewResources()
-                            .addToLimits("memory", new Quantity("512Mi"))
-                            .addToLimits("cpu", new Quantity("500m"))
-                            .addToRequests("memory", new Quantity("256Mi"))
-                            .addToRequests("cpu", new Quantity("250m"))
-                    .endResources()
-                    .endContainer()
-                    .endSpec()
-                    .build();
-            client.pods().inNamespace(namespace).resource(pod).create();
+            // 파드보다 먼저 만들어야 파드가 한순간도 정책 없는 상태로 존재하지 않는다.
+            createNetworkPolicyForWargamePod(client, userId, wargameId, namespace, podName);
 
-            client.services().inNamespace(namespace).resource(
-                    new ServiceBuilder()
-                            .withNewMetadata().withName("svc-" + userId + "-" + wargameId).endMetadata()
-                            .withNewSpec()
-                            .addNewPort()
-                            .withPort(80)
-                            .withTargetPort(new IntOrString(8000))
-                            .endPort()
-                            .withSelector(Map.of("app", podName))
-                            .endSpec()
-                            .build()
-            ).create();
+            try {
+                Pod pod = new PodBuilder()
+                        .withNewMetadata().withName(podName).addToLabels("app", podName).endMetadata()
+                        .withNewSpec()
+                        .withActiveDeadlineSeconds(POD_TTL_SECONDS)
+                        .addNewContainer()
+                        .withName("main")
+                        .withImage(imageName)
+                        .withImagePullPolicy("Always")
+                        .addNewPort().withContainerPort(8000).endPort()
+                        .withNewResources()
+                                .addToLimits("memory", new Quantity("512Mi"))
+                                .addToLimits("cpu", new Quantity("500m"))
+                                .addToRequests("memory", new Quantity("256Mi"))
+                                .addToRequests("cpu", new Quantity("250m"))
+                        .endResources()
+                        .endContainer()
+                        .endSpec()
+                        .build();
+                client.pods().inNamespace(namespace).resource(pod).create();
 
-            Ingress ingress = new IngressBuilder()
-                    .withNewMetadata()
-                    .withName("ing-" + userId + "-" + wargameId)
-                    .withNamespace(namespace)
-                    .endMetadata()
-                    .withNewSpec()
-                    .withIngressClassName("traefik")
-                    .addNewRule()
-                    .withHost(String.format("%d-%d.wargames.bee-guardians.com", wargameId, userId))
-                    .withNewHttp()
-                    .addNewPath()
-                    .withPath("/")
-                    .withPathType("Prefix")
-                    .withBackend(new IngressBackendBuilder()
-                            .withNewService()
-                            .withName("svc-" + userId + "-" + wargameId)
-                            .withNewPort().withNumber(80).endPort()
-                            .endService()
-                            .build())
-                    .endPath()
-                    .endHttp()
-                    .endRule()
-                    .endSpec()
-                    .build();
-            client.network().v1().ingresses().inNamespace(namespace).resource(ingress).create();
+                client.services().inNamespace(namespace).resource(
+                        new ServiceBuilder()
+                                .withNewMetadata().withName("svc-" + userId + "-" + wargameId).endMetadata()
+                                .withNewSpec()
+                                .addNewPort()
+                                .withPort(80)
+                                .withTargetPort(new IntOrString(8000))
+                                .endPort()
+                                .withSelector(Map.of("app", podName))
+                                .endSpec()
+                                .build()
+                ).create();
 
-            Thread.sleep(3000);
+                Ingress ingress = new IngressBuilder()
+                        .withNewMetadata()
+                        .withName("ing-" + userId + "-" + wargameId)
+                        .withNamespace(namespace)
+                        .endMetadata()
+                        .withNewSpec()
+                        .withIngressClassName("traefik")
+                        .addNewRule()
+                        .withHost(urlToken + WARGAME_DOMAIN_SUFFIX)
+                        .withNewHttp()
+                        .addNewPath()
+                        .withPath("/")
+                        .withPathType("Prefix")
+                        .withBackend(new IngressBackendBuilder()
+                                .withNewService()
+                                .withName("svc-" + userId + "-" + wargameId)
+                                .withNewPort().withNumber(80).endPort()
+                                .endService()
+                                .build())
+                        .endPath()
+                        .endHttp()
+                        .endRule()
+                        .endSpec()
+                        .build();
+                client.network().v1().ingresses().inNamespace(namespace).resource(ingress).create();
+
+                Thread.sleep(3000);
+            } catch (Exception e) {
+                // 호출부 트랜잭션이 롤백돼도 k8s 리소스는 남는다. 추적 행 없는 미아 파드를
+                // 만들지 않도록 여기서 직접 되돌린 뒤 실패를 전파한다.
+                deleteWargamePod(podName, namespace);
+                throw e;
+            }
         } catch (Exception e) {
             throw new RuntimeException("워게임 인스턴스 생성 실패: " + e.getMessage(), e);
         }
@@ -137,16 +154,25 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
             String userId = parts[1];
             String wargameId = parts[2];
 
+            // NetworkPolicy를 먼저 지우면 아직 종료 유예 중인 컨테이너가 그 사이 무방비로 노출된다.
+            // 파드가 API 서버에서 실제로 사라진 것을 확인한 뒤 맨 마지막에 지운다.
             client.pods().inNamespace(namespace).withName(podName).delete();
+            client.pods().inNamespace(namespace).withName(podName)
+                    .waitUntilCondition(p -> p == null, 60, TimeUnit.SECONDS);
+
             client.services().inNamespace(namespace).withName("svc-" + userId + "-" + wargameId).delete();
             client.network().v1().ingresses().inNamespace(namespace).withName("ing-" + userId + "-" + wargameId).delete();
+            client.services().inNamespace(namespace).withName("svc-" + userId + "-" + wargameId)
+                    .waitUntilCondition(s -> s == null, 30, TimeUnit.SECONDS);
+            client.network().v1().ingresses().inNamespace(namespace).withName("ing-" + userId + "-" + wargameId)
+                    .waitUntilCondition(i -> i == null, 30, TimeUnit.SECONDS);
 
-            client.pods().inNamespace(namespace).withName(podName).waitUntilCondition(p -> p == null, 30, TimeUnit.SECONDS);
-            client.services().inNamespace(namespace).withName("svc-" + userId + "-" + wargameId).waitUntilCondition(s -> s == null, 30, TimeUnit.SECONDS);
-            client.network().v1().ingresses().inNamespace(namespace).withName("ing-" + userId + "-" + wargameId).waitUntilCondition(i -> i == null, 30, TimeUnit.SECONDS);
+            client.network().v1().networkPolicies().inNamespace(namespace)
+                    .withName("np-wargame-" + userId + "-" + wargameId).delete();
 
             return true;
         } catch (Exception e) {
+            // 실패 시 NetworkPolicy는 남겨두는 쪽이 안전하다(격리가 풀린 채 방치되지 않음).
             return false;
         }
     }
@@ -157,19 +183,19 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
             Pod pod = client.pods().inNamespace(namespace).withName(podName).get();
 
             if (pod == null) {
-                return new PodStatus("Not Found", null);
+                return new PodStatus("Not Found");
             }
 
             if (pod.getMetadata().getDeletionTimestamp() != null) {
-                return new PodStatus("Terminating", generateIngressUrl(podName));
+                return new PodStatus("Terminating");
             }
 
             String phase = pod.getStatus().getPhase();
             if ("Succeeded".equals(phase) || "Failed".equals(phase)) {
-                return new PodStatus("Not Found", null);
+                return new PodStatus("Not Found");
             }
 
-            return new PodStatus(phase, generateIngressUrl(podName));
+            return new PodStatus(phase);
         }
     }
 
@@ -195,19 +221,7 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
     }
 
     @Override
-    public String generateIngressUrl(String podName) {
-        try {
-            String[] parts = podName.split("-");
-            Long userId = Long.parseLong(parts[1]);
-            Long wargameId = Long.parseLong(parts[2]);
-            return String.format("https://%d-%d.wargames.bee-guardians.com", wargameId, userId);
-        } catch (Exception e) {
-            throw new IllegalArgumentException("Invalid pod name format: " + podName);
-        }
-    }
-
-    @Override
-    public void createKaliPod(Long userId, String namespace) {
+    public void createKaliPod(Long userId, String namespace, String targetWargamePodName, String urlToken) {
         try (KubernetesClient client = getK8sClient()) {
             String podName = "kali-" + userId;
 
@@ -215,66 +229,76 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
                 deleteKaliPod(userId, namespace);
             }
 
-            Pod pod = new PodBuilder()
-                    .withNewMetadata().withName(podName).addToLabels("app", podName).endMetadata()
-                    .withNewSpec()
-                    .addNewContainer()
-                    .withName("main")
-                    .withImage(KALI_IMAGE)
-                    .addNewPort().withContainerPort(8000).endPort()
-                    .withNewSecurityContext()
-                            .withNewCapabilities()
-                                    .addToAdd("NET_ADMIN")
-                                    .addToAdd("NET_RAW")
-                            .endCapabilities()
-                    .endSecurityContext()
-                    .withNewResources()
-                            .addToLimits("memory", new Quantity("512Mi"))
-                            .addToLimits("cpu", new Quantity("500m"))
-                            .addToRequests("memory", new Quantity("256Mi"))
-                            .addToRequests("cpu", new Quantity("250m"))
-                    .endResources()
-                    .endContainer()
-                    .endSpec()
-                    .build();
-            client.pods().inNamespace(namespace).resource(pod).create();
+            // 파드보다 먼저 만들어야 파드가 한순간도 정책 없는 상태로 존재하지 않는다.
+            createNetworkPolicyForKaliPod(client, userId, namespace, targetWargamePodName);
 
-            client.services().inNamespace(namespace).resource(
-                    new ServiceBuilder()
-                            .withNewMetadata().withName("svc-kali-" + userId).endMetadata()
-                            .withNewSpec()
-                            .addNewPort().withPort(80).withTargetPort(new IntOrString(8000)).endPort()
-                            .withSelector(Map.of("app", podName))
-                            .endSpec()
-                            .build()
-            ).create();
+            try {
+                Pod pod = new PodBuilder()
+                        .withNewMetadata().withName(podName).addToLabels("app", podName).endMetadata()
+                        .withNewSpec()
+                        .withActiveDeadlineSeconds(POD_TTL_SECONDS)
+                        .addNewContainer()
+                        .withName("main")
+                        .withImage(KALI_IMAGE)
+                        .addNewPort().withContainerPort(8000).endPort()
+                        .withNewSecurityContext()
+                                .withNewCapabilities()
+                                        .addToAdd("NET_ADMIN")
+                                        .addToAdd("NET_RAW")
+                                .endCapabilities()
+                        .endSecurityContext()
+                        .withNewResources()
+                                .addToLimits("memory", new Quantity("512Mi"))
+                                .addToLimits("cpu", new Quantity("500m"))
+                                .addToRequests("memory", new Quantity("256Mi"))
+                                .addToRequests("cpu", new Quantity("250m"))
+                        .endResources()
+                        .endContainer()
+                        .endSpec()
+                        .build();
+                client.pods().inNamespace(namespace).resource(pod).create();
 
-            client.network().v1().ingresses().inNamespace(namespace).resource(
-                    new IngressBuilder()
-                            .withNewMetadata().withName("ing-kali-" + userId).endMetadata()
-                            .withNewSpec()
-                            .withIngressClassName("nginx")
-                            .addNewRule()
-                            .withHost("kali-" + userId + ".wargames.bee-guardians.com")
-                            .withNewHttp()
-                            .addNewPath()
-                            .withPath("/")
-                            .withPathType("Prefix")
-                            .withBackend(new IngressBackendBuilder()
-                                    .withNewService()
-                                    .withName("svc-kali-" + userId)
-                                    .withNewPort().withNumber(80).endPort()
-                                    .endService()
-                                    .build())
-                            .endPath()
-                            .endHttp()
-                            .endRule()
-                            .endSpec()
-                            .build()
-            ).create();
+                client.services().inNamespace(namespace).resource(
+                        new ServiceBuilder()
+                                .withNewMetadata().withName("svc-kali-" + userId).endMetadata()
+                                .withNewSpec()
+                                .addNewPort().withPort(80).withTargetPort(new IntOrString(8000)).endPort()
+                                .withSelector(Map.of("app", podName))
+                                .endSpec()
+                                .build()
+                ).create();
 
-            createNetworkPolicyForKaliPod(client, userId, namespace);
-            Thread.sleep(3000);
+                client.network().v1().ingresses().inNamespace(namespace).resource(
+                        new IngressBuilder()
+                                .withNewMetadata().withName("ing-kali-" + userId).endMetadata()
+                                .withNewSpec()
+                                .withIngressClassName("traefik")
+                                .addNewRule()
+                                .withHost(urlToken + WARGAME_DOMAIN_SUFFIX)
+                                .withNewHttp()
+                                .addNewPath()
+                                .withPath("/")
+                                .withPathType("Prefix")
+                                .withBackend(new IngressBackendBuilder()
+                                        .withNewService()
+                                        .withName("svc-kali-" + userId)
+                                        .withNewPort().withNumber(80).endPort()
+                                        .endService()
+                                        .build())
+                                .endPath()
+                                .endHttp()
+                                .endRule()
+                                .endSpec()
+                                .build()
+                ).create();
+
+                Thread.sleep(3000);
+            } catch (Exception e) {
+                // 호출부 트랜잭션이 롤백돼도 k8s 리소스는 남는다. 추적 행 없는 미아 파드를
+                // 만들지 않도록 여기서 직접 되돌린 뒤 실패를 전파한다.
+                deleteKaliPod(userId, namespace);
+                throw e;
+            }
         } catch (Exception e) {
             throw new RuntimeException("칼리 리눅스 인스턴스 생성 실패: " + e.getMessage(), e);
         }
@@ -284,24 +308,27 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
     public boolean deleteKaliPod(Long userId, String namespace) {
         try (KubernetesClient client = getK8sClient()) {
             String podName = "kali-" + userId;
+
+            // NetworkPolicy를 먼저 지우면 아직 종료 유예 중인 컨테이너가 그 사이 제약 없이
+            // 밖으로 나갈 수 있다. 파드가 API 서버에서 실제로 사라진 것을 확인한 뒤 맨 마지막에 지운다.
             client.pods().inNamespace(namespace).withName(podName).delete();
+            client.pods().inNamespace(namespace).withName(podName)
+                    .waitUntilCondition(p -> p == null, 60, TimeUnit.SECONDS);
+
             client.services().inNamespace(namespace).withName("svc-kali-" + userId).delete();
             client.network().v1().ingresses().inNamespace(namespace).withName("ing-kali-" + userId).delete();
+            client.services().inNamespace(namespace).withName("svc-kali-" + userId)
+                    .waitUntilCondition(s -> s == null, 30, TimeUnit.SECONDS);
+            client.network().v1().ingresses().inNamespace(namespace).withName("ing-kali-" + userId)
+                    .waitUntilCondition(i -> i == null, 30, TimeUnit.SECONDS);
+
             client.network().v1().networkPolicies().inNamespace(namespace).withName("np-kali-" + userId).delete();
-
-            int retry = 0;
-            while (retry < 10) {
-                boolean podDeleted = client.pods().inNamespace(namespace).withName(podName).get() == null;
-                boolean svcDeleted = client.services().inNamespace(namespace).withName("svc-kali-" + userId).get() == null;
-                boolean ingDeleted = client.network().v1().ingresses().inNamespace(namespace).withName("ing-kali-" + userId).get() == null;
-
-                if (podDeleted && svcDeleted && ingDeleted) return true;
-                Thread.sleep(1000);
-                retry++;
+            return true;
+        } catch (Exception e) {
+            // 실패 시 NetworkPolicy는 남겨두는 쪽이 안전하다(격리가 풀린 채 방치되지 않음).
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
             }
-            return false;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
             return false;
         }
     }
@@ -313,32 +340,67 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
             Pod pod = client.pods().inNamespace(namespace).withName(podName).get();
 
             if (pod == null) {
-                return new PodStatus("Not Found", null);
+                return new PodStatus("Not Found");
             }
 
             if (pod.getMetadata().getDeletionTimestamp() != null) {
-                return new PodStatus("Terminating", getKaliIngressUrl(userId));
+                return new PodStatus("Terminating");
             }
 
             String phase = pod.getStatus().getPhase();
             if ("Succeeded".equals(phase) || "Failed".equals(phase)) {
-                return new PodStatus("Not Found", null);
+                return new PodStatus("Not Found");
             }
 
-            return new PodStatus(phase, getKaliIngressUrl(userId));
+            return new PodStatus(phase);
         }
     }
 
-    private String getKaliIngressUrl(Long userId) {
-        return String.format("https://kali-%d.wargames.bee-guardians.com", userId);
+    @Override
+    public String internalServiceDns(Long userId, Long wargameId, String namespace) {
+        return String.format("svc-%d-%d.%s.svc.cluster.local", userId, wargameId, namespace);
     }
 
-    private void createNetworkPolicyForKaliPod(KubernetesClient client, Long userId, String namespace) {
+    // 워게임 파드는 ingress만 통제한다. Traefik(공개 URL)과 같은 유저의 Kali만 들여보내고
+    // ns-wargame 안의 나머지 파드는 전부 막아, Traefik을 우회한 직접 파드 접근을 닫는다.
+    // egress는 의도적으로 제한하지 않는다(정책 타입에 Egress를 넣지 않으면 기본 허용).
+    private void createNetworkPolicyForWargamePod(KubernetesClient client, Long userId, Long wargameId,
+                                                  String namespace, String wargamePodName) {
+        NetworkPolicy policy = new NetworkPolicyBuilder()
+                .withNewMetadata()
+                .withName("np-wargame-" + userId + "-" + wargameId)
+                .withNamespace(namespace)
+                .endMetadata()
+                .withNewSpec()
+                .withPodSelector(new LabelSelectorBuilder()
+                        .withMatchLabels(Map.of("app", wargamePodName))
+                        .build())
+                .withPolicyTypes("Ingress")
+                .addNewIngress()
+                // from 항목을 둘로 나눠야 OR로 평가된다. 한 from 안에 두 셀렉터를 같이 두면
+                // AND가 되어 "kube-system 안에 있는 Kali"라는 존재하지 않는 조건이 된다.
+                .addNewFrom()
+                .withNamespaceSelector(new LabelSelectorBuilder()
+                        .withMatchLabels(Map.of("kubernetes.io/metadata.name", "kube-system"))
+                        .build())
+                .endFrom()
+                .addNewFrom()
+                .withPodSelector(new LabelSelectorBuilder()
+                        .withMatchLabels(Map.of("app", "kali-" + userId))
+                        .build())
+                .endFrom()
+                .addNewPort().withProtocol("TCP").withPort(new IntOrString(WARGAME_CONTAINER_PORT)).endPort()
+                .endIngress()
+                .endSpec()
+                .build();
+
+        client.network().v1().networkPolicies().inNamespace(namespace).resource(policy).createOrReplace();
+    }
+
+    private void createNetworkPolicyForKaliPod(KubernetesClient client, Long userId, String namespace,
+                                               String targetWargamePodName) {
         String policyName = "np-kali-" + userId;
         String podLabel = "kali-" + userId;
-
-        String albIp1 = System.getenv("ALB_CIDR_1");
-        String albIp2 = System.getenv("ALB_CIDR_2");
 
         NetworkPolicy policy = new NetworkPolicyBuilder()
                 .withNewMetadata()
@@ -353,7 +415,7 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
                 .addNewEgress()
                 .addNewTo()
                 .withNamespaceSelector(new LabelSelectorBuilder()
-                        .withMatchLabels(Map.of("kube-system", "true"))
+                        .withMatchLabels(Map.of("kubernetes.io/metadata.name", "kube-system"))
                         .build())
                 .endTo()
                 .addNewPort().withProtocol("UDP").withPort(new IntOrString(53)).endPort()
@@ -361,15 +423,11 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
                 .endEgress()
                 .addNewEgress()
                 .addNewTo()
-                .withIpBlock(new IPBlockBuilder().withCidr(albIp1).build())
+                .withPodSelector(new LabelSelectorBuilder()
+                        .withMatchLabels(Map.of("app", targetWargamePodName))
+                        .build())
                 .endTo()
-                .addNewPort().withProtocol("TCP").withPort(new IntOrString(443)).endPort()
-                .endEgress()
-                .addNewEgress()
-                .addNewTo()
-                .withIpBlock(new IPBlockBuilder().withCidr(albIp2).build())
-                .endTo()
-                .addNewPort().withProtocol("TCP").withPort(new IntOrString(443)).endPort()
+                .addNewPort().withProtocol("TCP").withPort(new IntOrString(WARGAME_CONTAINER_PORT)).endPort()
                 .endEgress()
                 .endSpec()
                 .build();

@@ -26,6 +26,11 @@ public enum ErrorCode {
     COMMENT_NOT_FOUND(1302, "해당 답변을 찾을 없습니다.", HttpStatus.NOT_FOUND),
     // Wargame 관련 (1400~)
     WARGAME_NOT_FOUND(1401, "해당 워게임을 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
+    WARGAME_POD_ALREADY_RUNNING(1402, "이미 실행 중인 워게임 인스턴스가 있습니다. 먼저 종료해주세요.", HttpStatus.CONFLICT),
+    KALI_POD_ALREADY_RUNNING(1403, "이미 실행 중인 Kali 인스턴스가 있습니다.", HttpStatus.CONFLICT),
+    NO_ACTIVE_WARGAME_TARGET(1404, "Kali를 실행하려면 먼저 워게임 인스턴스를 시작하세요.", HttpStatus.CONFLICT),
+    POD_NOT_RUNNING(1405, "실행 중인 인스턴스가 없습니다.", HttpStatus.CONFLICT),
+    POD_MAX_LIFETIME_EXCEEDED(1406, "최대 사용 시간(2시간)을 초과하여 더 연장할 수 없습니다.", HttpStatus.CONFLICT),
 
     // 기타 (9000~)
     NOT_LOGGED_IN(9002, "로그인이 되지 않았습니다. 로그인을 해주세요.", HttpStatus.UNAUTHORIZED),

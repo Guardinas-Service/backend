@@ -1,7 +1,6 @@
 package com.guardians.controller;
 
 import com.guardians.application.wargame.WargameFacade;
-import com.guardians.domain.wargame.port.PodStatus;
 import com.guardians.dto.common.ResWrapper;
 import com.guardians.dto.wargame.req.ReqCreateReviewDto;
 import com.guardians.dto.wargame.req.ReqCreateWargameDto;
@@ -18,7 +17,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 
 @RestController
@@ -160,15 +158,24 @@ public class WargameController {
         return ResponseEntity.ok(ResWrapper.resSuccess(message, result));
     }
 
+    @PostMapping("/{wargameId}/extend")
+    public ResponseEntity<ResWrapper<?>> extendWargamePod(
+            @PathVariable Long wargameId,
+            HttpSession session
+    ) {
+        Long userId = SessionUtil.getRequiredUserId(session);
+        Map<String, String> result = wargameFacade.extendWargamePod(userId, wargameId);
+        return ResponseEntity.ok(ResWrapper.resSuccess("워게임 인스턴스 시간 연장됨", result));
+    }
+
     @GetMapping("/{wargameId}/status")
     public ResponseEntity<ResWrapper<?>> getPodStatus(
             @PathVariable Long wargameId,
             HttpSession session
     ) {
         Long userId = SessionUtil.getRequiredUserId(session);
-        PodStatus podStatus = wargameFacade.getWargamePodStatus(userId, wargameId);
-        return ResponseEntity.ok(ResWrapper.resSuccess("Pod 상태 조회 성공",
-                Map.of("status", podStatus.status(), "url", Optional.ofNullable(podStatus.url()).orElse(""))));
+        Map<String, Object> podStatus = wargameFacade.getWargamePodStatus(userId, wargameId);
+        return ResponseEntity.ok(ResWrapper.resSuccess("Pod 상태 조회 성공", podStatus));
     }
 
     @GetMapping("/hot")
@@ -188,8 +195,8 @@ public class WargameController {
     @PostMapping("/kali/start")
     public ResponseEntity<ResWrapper<?>> startKaliPod(HttpSession session) {
         Long userId = SessionUtil.getRequiredUserId(session);
-        String url = wargameFacade.startKaliPod(userId);
-        return ResponseEntity.ok(ResWrapper.resSuccess("Kali 인스턴스 시작됨", Map.of("url", url)));
+        Map<String, String> result = wargameFacade.startKaliPod(userId);
+        return ResponseEntity.ok(ResWrapper.resSuccess("Kali 인스턴스 시작됨", result));
     }
 
     @DeleteMapping("/kali/stop")
@@ -199,14 +206,18 @@ public class WargameController {
         return ResponseEntity.ok(ResWrapper.resSuccess(deleted ? "Kali 인스턴스 종료됨" : "Kali 인스턴스 삭제 실패", null));
     }
 
+    @PostMapping("/kali/extend")
+    public ResponseEntity<ResWrapper<?>> extendKaliPod(HttpSession session) {
+        Long userId = SessionUtil.getRequiredUserId(session);
+        Map<String, String> result = wargameFacade.extendKaliPod(userId);
+        return ResponseEntity.ok(ResWrapper.resSuccess("Kali 인스턴스 시간 연장됨", result));
+    }
+
     @GetMapping("/kali/status")
     public ResponseEntity<ResWrapper<?>> getKaliPodStatus(HttpSession session) {
         Long userId = SessionUtil.getRequiredUserId(session);
-        PodStatus status = wargameFacade.getKaliPodStatus(userId);
-        return ResponseEntity.ok(ResWrapper.resSuccess("Kali 상태 조회 성공", Map.of(
-                "status", Optional.ofNullable(status.status()).orElse("UNKNOWN"),
-                "url", Optional.ofNullable(status.url()).orElse("")
-        )));
+        Map<String, Object> status = wargameFacade.getKaliPodStatus(userId);
+        return ResponseEntity.ok(ResWrapper.resSuccess("Kali 상태 조회 성공", status));
     }
 
     @GetMapping("/admin/{wargameId}/flag")
