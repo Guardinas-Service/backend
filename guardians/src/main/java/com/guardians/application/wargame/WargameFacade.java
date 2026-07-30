@@ -113,6 +113,12 @@ public class WargameFacade {
         return toListDtos(wargamePort.findAllWithCategory(), userId);
     }
 
+    public List<ResCategoryDto> getCategories() {
+        return categoryPort.findAll().stream()
+                .map(ResCategoryDto::fromEntity)
+                .toList();
+    }
+
     public List<ResWargameListDto> getWargamesByCreator(Long viewerUserId, Long creatorId) {
         userPort.findById(creatorId)
                 .orElseThrow(() -> new CustomException(ErrorCode.USER_NOT_FOUND));

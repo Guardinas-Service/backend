@@ -55,6 +55,13 @@ public class WargameController {
         return ResponseEntity.ok(ResWrapper.resList("워게임 목록 조회 성공", result, result.size()));
     }
 
+    // "/categories"는 리터럴 세그먼트라 스프링이 "/{wargameId}" 변수 패턴보다 우선 매칭한다.
+    @GetMapping("/categories")
+    public ResponseEntity<ResWrapper<?>> getCategories() {
+        List<ResCategoryDto> result = wargameFacade.getCategories();
+        return ResponseEntity.ok(ResWrapper.resList("카테고리 목록 조회 성공", result, result.size()));
+    }
+
     // "/creator/{creatorId}"는 두 세그먼트라 한 세그먼트인 "/{wargameId}"와 충돌하지 않는다.
     @GetMapping("/creator/{creatorId}")
     public ResponseEntity<ResWrapper<?>> getWargamesByCreator(
