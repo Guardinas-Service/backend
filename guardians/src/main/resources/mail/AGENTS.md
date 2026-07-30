@@ -10,7 +10,7 @@ HTML email templates sent via `JavaMailSender`. Templates use a `%CODE%` placeho
 | File | Description |
 |------|--------------|
 | password-reset.html | HTML template for the password-reset verification email |
-| signup-verification.html | HTML template for the signup email-verification code (the default template used by `EmailVerificationService.sendVerificationCode(email)`) |
+| signup-verification.html | HTML template for the signup email-verification code (the default template used by `AuthFacade.sendVerificationCode(email)`) |
 
 ## Subdirectories
 None.
@@ -18,7 +18,7 @@ None.
 ## For AI Agents
 
 ### Working In This Directory
-Keep the literal `%CODE%` placeholder token in any new/edited template — it is matched by simple `String.replace("%CODE%", code)` in both `infrastructure/mail/EmailVerificationAdapter` and `service/auth/EmailVerificationService` (duplicate implementations, see note in `service/auth/AGENTS.md`), not a templating engine. Templates are loaded via classpath resource lookup (`mail/<filename>.html`), so the path passed to `sendVerificationCode(email, templatePath)` must match the file's location under `resources/`.
+Keep the literal `%CODE%` placeholder token in any new/edited template — it is matched by simple `String.replace("%CODE%", code)` in `infrastructure/mail/EmailVerificationAdapter`, not a templating engine. Templates are loaded via classpath resource lookup (`mail/<filename>.html`), so the path passed to `sendVerificationCode(email, templatePath)` must match the file's location under `resources/`. (The duplicate `service/auth/EmailVerificationService` that used to also load these templates was dead code and was removed 2026-07-30.)
 
 ### Testing Requirements
 No automated tests cover email rendering; verify manually via the local MailHog-style SMTP config in `application-local.yml` (`localhost:1025`).
@@ -29,7 +29,7 @@ Plain HTML with inline styling (no templating engine like Thymeleaf/FreeMarker).
 ## Dependencies
 
 ### Internal
-Loaded by `infrastructure/mail/EmailVerificationAdapter.java` and `service/auth/EmailVerificationService.java`.
+Loaded by `infrastructure/mail/EmailVerificationAdapter.java`.
 
 ### External
 None (rendered HTML sent via SMTP).

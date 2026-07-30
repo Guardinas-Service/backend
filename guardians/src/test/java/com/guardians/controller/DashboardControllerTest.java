@@ -3,7 +3,7 @@ package com.guardians.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guardians.dto.dashboard.ResRadarChartDto;
 import com.guardians.exception.GlobalExceptionHandler;
-import com.guardians.service.dashboard.DashboardService;
+import com.guardians.application.ranking.RankingFacade;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,7 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class DashboardControllerTest {
 
     @Mock
-    private DashboardService dashboardService;
+    private RankingFacade rankingFacade;
 
     @InjectMocks
     private DashboardController dashboardController;
@@ -52,9 +52,12 @@ class DashboardControllerTest {
         session.setAttribute("userId", userId);
 
         List<ResRadarChartDto.CategoryScore> scores = Collections.singletonList(
-                new ResRadarChartDto.CategoryScore("Web", 80.0)
+                ResRadarChartDto.CategoryScore.builder()
+                        .category("Web")
+                        .normalizedScore(80.0)
+                        .build()
         );
-        given(dashboardService.calculateRadarChart(userId)).willReturn(scores);
+        given(rankingFacade.calculateRadarChart(userId)).willReturn(scores);
 
         mockMvc.perform(get("/api/users/{userId}/dashboard/radar", userId)
                         .session(session))

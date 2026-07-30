@@ -3,6 +3,7 @@ spring:
     url: jdbc:h2:mem:testdb
     username: sa
     password:
+    driver-class-name: org.h2.Driver
 
   jpa:
     hibernate:
@@ -13,6 +14,12 @@ spring:
 
   session:
     store-type: none
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: ""
 
   mail:
     host: localhost

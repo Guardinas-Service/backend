@@ -1,26 +1,29 @@
 package com.guardians.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.guardians.domain.job.entity.Job;
-import com.guardians.domain.user.entity.Role;
-import com.guardians.domain.user.entity.User;
 import com.guardians.dto.job.req.ReqCreateJobDto;
 import com.guardians.dto.job.req.ReqUpdateJobDto;
 import com.guardians.dto.job.res.ResJobDto;
 import com.guardians.dto.job.res.ResJobListDto;
-import com.guardians.service.job.JobService;
+import com.guardians.application.job.JobFacade;
+import com.guardians.exception.GlobalExceptionHandler;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -32,32 +35,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(value = JobController.class, excludeAutoConfiguration = {
-        org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration.class
-})class JobControllerTest {
+@ExtendWith(MockitoExtension.class)
+class JobControllerTest {
 
-    @Autowired
+    @Mock
+    private JobFacade jobFacade;
+
+    @InjectMocks
+    private JobController jobController;
+
     private MockMvc mockMvc;
-
-    @MockBean
-    private JobService jobService;
-
-    @MockBean
-    private com.guardians.domain.user.repository.UserRepository userRepository;
-
-    @Autowired
     private ObjectMapper objectMapper;
 
-    private void mockAdminUser() {
-        when(userRepository.findById(1L)).thenReturn(Optional.of(
-                User.builder()
-                        .id(1L)
-                        .username("admin")
-                        .email("admin@example.com")
-                        .role(Role.ADMIN)
-                        .profileImageUrl("http://example.com/profile.jpg")
-                        .build()
-        ));
+    @BeforeEach
+    void setUp() {
+        objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        mockMvc = MockMvcBuilders.standaloneSetup(jobController)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
+                .build();
     }
 
     @Test
@@ -75,8 +71,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 .sourceUrl("https://kakao.jobs")
                 .build();
 
-        mockAdminUser();
-
         mockMvc.perform(post("/api/jobs").sessionAttr("userId", 1L)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(dto)))
@@ -84,7 +78,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.message").value("[관리자] 채용공고 등록 완료"));
 
-        verify(jobService).createJob(anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), any(LocalDate.class), anyString());
+        verify(jobFacade).verifyAdmin(1L);
+        verify(jobFacade).createJob(anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), any(LocalDate.class), anyString());
     }
 
     @Test
@@ -98,8 +93,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 .isActive(true)
                 .build();
 
-        mockAdminUser();
-
         mockMvc.perform(patch("/api/jobs/1").sessionAttr("userId", 1L)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(dto)))
@@ -107,20 +100,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.message").value("[관리자] 채용공고 수정 완료"));
 
-        verify(jobService).updateJob(eq(1L), anyString(), anyString(), anyString(), any(LocalDate.class), any(Boolean.class));
+        verify(jobFacade).verifyAdmin(1L);
+        verify(jobFacade).updateJob(eq(1L), anyString(), anyString(), anyString(), any(LocalDate.class), any(Boolean.class));
     }
 
     @Test
     @DisplayName("채용공고 삭제 성공")
     void deleteJob_success() throws Exception {
-        mockAdminUser();
-
         mockMvc.perform(delete("/api/jobs/1").sessionAttr("userId", 1L))
                 .andDo(print())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.message").value("[관리자] 채용공고 삭제 완료"));
 
-        verify(jobService).deleteJob(1L);
+        verify(jobFacade).verifyAdmin(1L);
+        verify(jobFacade).deleteJob(1L);
     }
 
     @Test
@@ -137,7 +130,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 .sourceUrl("http://kakao.com/job")
                 .build();
 
-        when(jobService.getJobList()).thenReturn(List.of(job));
+        when(jobFacade.getJobList()).thenReturn(List.of(job));
 
         mockMvc.perform(get("/api/jobs"))
                 .andDo(print())
@@ -167,7 +160,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 .build();
 
         ResJobDto job = new ResJobDto(jobEntity);
-        when(jobService.getJobDetail(1L)).thenReturn(job);
+        when(jobFacade.getJobDetail(1L)).thenReturn(job);
 
         mockMvc.perform(get("/api/jobs/1"))
                 .andDo(print())

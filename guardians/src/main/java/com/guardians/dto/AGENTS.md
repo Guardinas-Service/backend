@@ -9,7 +9,6 @@ Request and response DTOs for the REST API, grouped by feature. Response DTOs (`
 ## Subdirectories
 | Directory | Purpose |
 |-----------|---------|
-| [admin/](admin/AGENTS.md) | `HealthCheckResponse` |
 | [answer/](answer/AGENTS.md) | Q&A answer req/res DTOs |
 | [badge/](badge/AGENTS.md) | `ResUserBadgeDto` |
 | [board/](board/AGENTS.md) | Board + comment req/res DTOs |

@@ -7,9 +7,8 @@ import com.guardians.dto.user.req.ReqUpdateUserDto;
 import com.guardians.dto.user.res.ResCreateUserDto;
 import com.guardians.dto.user.res.ResLoginDto;
 import com.guardians.exception.GlobalExceptionHandler;
-import com.guardians.service.auth.EmailVerificationService;
-import com.guardians.service.s3.S3Service;
-import com.guardians.service.user.UserService;
+import com.guardians.application.auth.AuthFacade;
+import com.guardians.application.user.UserFacade;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,13 +39,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class UserControllerTest {
 
     @Mock
-    private UserService userService;
+    private UserFacade userFacade;
 
     @Mock
-    private EmailVerificationService emailVerificationService;
-
-    @Mock
-    private S3Service s3Service;
+    private AuthFacade authFacade;
 
     @InjectMocks
     private UserController userController;
@@ -80,7 +76,7 @@ class UserControllerTest {
                 .createdAt(null)
                 .build();
 
-        given(userService.createUser(anyString(), anyString(), anyString())).willReturn(expectedResponse);
+        given(userFacade.createUser(anyString(), anyString(), anyString())).willReturn(expectedResponse);
 
         // When & Then
         mockMvc.perform(post("/api/users") // POST 요청
@@ -93,7 +89,7 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.result.data.username").value("tester")) // username 필드 검증 추가
                 .andDo(print()); // 요청/응답 내용 로깅 (디버깅 시 유용)
 
-        verify(userService).createUser(anyString(), anyString(), anyString());
+        verify(userFacade).createUser(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -119,7 +115,7 @@ class UserControllerTest {
     void sendSignupCode_Success() throws Exception {
         // Given
         String email = "test@example.com";
-        doNothing().when(emailVerificationService).sendVerificationCode(anyString(), anyString());
+        doNothing().when(authFacade).sendVerificationCode(anyString(), anyString());
 
         // When & Then
         mockMvc.perform(get("/api/users/send-code")
@@ -128,7 +124,7 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.result.message").value("회원가입 인증 메일 전송 완료"))
                 .andDo(print());
 
-        verify(emailVerificationService).sendVerificationCode(email, "mail/signup-verification.html");
+        verify(authFacade).sendVerificationCode(email, "mail/signup-verification.html");
     }
 
     @Test
@@ -136,7 +132,7 @@ class UserControllerTest {
     void checkEmailExists_NotExists() throws Exception {
         // Given
         String email = "new@example.com";
-        given(userService.isEmailExists(email)).willReturn(false);
+        given(userFacade.isEmailExists(email)).willReturn(false);
 
         // When & Then
         mockMvc.perform(get("/api/users/check-email")
@@ -146,7 +142,7 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.result.data").value(false))
                 .andDo(print());
 
-        verify(userService).isEmailExists(email);
+        verify(userFacade).isEmailExists(email);
     }
 
     @Test
@@ -154,7 +150,7 @@ class UserControllerTest {
     void checkEmailExists_Exists() throws Exception {
         // Given
         String email = "existing@example.com";
-        given(userService.isEmailExists(email)).willReturn(true);
+        given(userFacade.isEmailExists(email)).willReturn(true);
 
         // When & Then
         mockMvc.perform(get("/api/users/check-email")
@@ -172,7 +168,7 @@ class UserControllerTest {
         // Given
         String email = "test@example.com";
         String code = "123456";
-        given(emailVerificationService.verifyCode(email, code)).willReturn(true);
+        given(authFacade.verifyCode(email, code)).willReturn(true);
 
         // When & Then
         mockMvc.perform(post("/api/users/verify-code")
@@ -183,7 +179,7 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.result.data").value(true))
                 .andDo(print());
 
-        verify(emailVerificationService).verifyCode(email, code);
+        verify(authFacade).verifyCode(email, code);
     }
 
     // --- 로그인/로그아웃 관련 테스트 ---
@@ -232,7 +228,7 @@ class UserControllerTest {
 
         MockHttpSession mockSession = new MockHttpSession();
 
-        given(userService.login(anyString(), anyString())).willReturn(expectedResponse);
+        given(userFacade.login(anyString(), anyString())).willReturn(expectedResponse);
 
         // When & Then
         mockMvc.perform(post("/api/users/login")
@@ -252,7 +248,7 @@ class UserControllerTest {
                 .andExpect(request().sessionAttribute("role", "USER"))
                 .andDo(print());
 
-        verify(userService).login(anyString(), anyString());
+        verify(userFacade).login(anyString(), anyString());
     }
 
     @Test
@@ -271,7 +267,7 @@ class UserControllerTest {
                 .build();
         MockHttpSession mockSession = new MockHttpSession();
 
-        given(userService.login(anyString(), anyString())).willReturn(adminResponse);
+        given(userFacade.login(anyString(), anyString())).willReturn(adminResponse);
 
         // When & Then
         mockMvc.perform(post("/api/users/admin/login")
@@ -289,7 +285,7 @@ class UserControllerTest {
                 .andExpect(request().sessionAttribute("role", "ADMIN"))
                 .andDo(print());
 
-        verify(userService).login(anyString(), anyString());
+        verify(userFacade).login(anyString(), anyString());
     }
 
 
@@ -308,7 +304,7 @@ class UserControllerTest {
                 .build();
         MockHttpSession mockSession = new MockHttpSession();
 
-        given(userService.login(anyString(), anyString())).willReturn(userResponse);
+        given(userFacade.login(anyString(), anyString())).willReturn(userResponse);
         // 컨트롤러에서 CustomException(ErrorCode.PERMISSION_DENIED) 발생 예상
 
         // When & Then
@@ -343,7 +339,7 @@ class UserControllerTest {
                         .lastLoginAt(mockTime)
                         .build()
         );
-        given(userService.getAllUsers()).willReturn(userList);
+        given(userFacade.getAllUsers()).willReturn(userList);
 
         // When & Then
         mockMvc.perform(get("/api/users/admin/list").session(adminSession))
@@ -358,7 +354,7 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.result.count").value(1))
                 .andDo(print());
 
-        verify(userService).getAllUsers();
+        verify(userFacade).getAllUsers();
     }
 
     // --- 사용자 정보 수정 관련 테스트 (updateUserInfo) ---
@@ -384,8 +380,8 @@ class UserControllerTest {
                 .lastLoginAt(mockTime) // 업데이트된 시간 또는 기존 시간
                 .build();
 
-        // userService.updateUserInfo의 반환 타입이 ResLoginDto라고 가정
-        given(userService.updateUserInfo(eq(userId), eq(userId), anyString())).willReturn(updatedUserResponse);
+        // userFacade.updateUserInfo의 반환 타입이 ResLoginDto라고 가정
+        given(userFacade.updateUserInfo(eq(userId), eq(userId), anyString())).willReturn(updatedUserResponse);
 
         // When & Then
         mockMvc.perform(patch("/api/users/{userId}/update", userId)
@@ -402,7 +398,7 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.result.data.lastLoginAt").value(mockTime.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))))
                 .andDo(print());
 
-        verify(userService).updateUserInfo(eq(userId), eq(userId), anyString());
+        verify(userFacade).updateUserInfo(eq(userId), eq(userId), anyString());
     }
 
     // --- 내 정보 조회 테스트 (getCurrentUser) ---
@@ -424,7 +420,7 @@ class UserControllerTest {
                 .lastLoginAt(mockTime)
                 .build();
 
-        given(userService.getUserInfo(userId)).willReturn(userInfo);
+        given(userFacade.getUserInfo(userId)).willReturn(userInfo);
 
         // When & Then
         mockMvc.perform(get("/api/users/me").session(session))
@@ -438,7 +434,7 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.result.data.lastLoginAt").value(mockTime.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))))
                 .andDo(print());
 
-        verify(userService).getUserInfo(userId);
+        verify(userFacade).getUserInfo(userId);
     }
 
 }

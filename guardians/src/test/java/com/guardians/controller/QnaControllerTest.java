@@ -1,57 +1,49 @@
 package com.guardians.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.guardians.config.SecurityConfig;
-import com.guardians.domain.wargame.repository.WargameRepository;
 import com.guardians.dto.question.req.ReqCreateQuestionDto;
 import com.guardians.dto.question.req.ReqUpdateQuestionDto;
-import com.guardians.service.answer.AnswerService;
-import com.guardians.service.question.QuestionService;
+import com.guardians.application.board.QnaFacade;
+import com.guardians.exception.GlobalExceptionHandler;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.context.annotation.ComponentScan;
-import org.springframework.context.annotation.FilterType;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
-import org.springframework.security.test.context.support.WithMockUser;
-import org.springframework.session.data.redis.config.annotation.web.http.RedisHttpSessionConfiguration;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@ActiveProfiles("test")
-@WebMvcTest(controllers = QnaController.class,
-        excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = SecurityConfig.class),
-        excludeAutoConfiguration = RedisHttpSessionConfiguration.class
-)
+@ExtendWith(MockitoExtension.class)
 class QnaControllerTest {
 
-    @Autowired
-    private MockMvc mockMvc;
+    @Mock
+    private QnaFacade qnaFacade;
 
-    @Autowired
+    @InjectMocks
+    private QnaController qnaController;
+
+    private MockMvc mockMvc;
     private ObjectMapper objectMapper;
 
-    @MockBean
-    private QuestionService questionService;
-
-    @MockBean
-    private AnswerService answerService;
-
-    @MockBean
-    private WargameRepository wargameRepository;
+    @BeforeEach
+    void setUp() {
+        objectMapper = new ObjectMapper();
+        mockMvc = MockMvcBuilders.standaloneSetup(qnaController)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
 
     @Test
     @DisplayName("질문 작성 성공")
-    @WithMockUser
     void createQuestion_success() throws Exception {
         ReqCreateQuestionDto request = new ReqCreateQuestionDto();
         request.setTitle("테스트 질문 제목");
@@ -61,46 +53,41 @@ class QnaControllerTest {
         mockMvc.perform(post("/api/qna/questions")
                         .sessionAttr("userId", 1L)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request))
-                        .with(csrf()))
+                        .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andDo(print());
 
-        verify(questionService).createQuestion(eq(1L), eq("테스트 질문 제목"), eq("테스트 질문 내용입니다."), eq(1L));
+        verify(qnaFacade).createQuestion(eq(1L), eq("테스트 질문 제목"), eq("테스트 질문 내용입니다."), eq(1L));
     }
 
     @Test
     @DisplayName("질문 수정 성공")
-    @WithMockUser
     void updateQuestion_success() throws Exception {
         long questionId = 1L;
         ReqUpdateQuestionDto request = new ReqUpdateQuestionDto();
         request.setTitle("수정된 제목");
-        request.setContent("수정된 내용");
+        request.setContent("수정된 질문 내용입니다");
 
         mockMvc.perform(patch("/api/qna/questions/" + questionId)
                         .sessionAttr("userId", 1L)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request))
-                        .with(csrf()))
+                        .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andDo(print());
 
-        verify(questionService).updateQuestion(eq(1L), eq(questionId), eq("수정된 제목"), eq("수정된 내용"));
+        verify(qnaFacade).updateQuestion(eq(1L), eq(questionId), eq("수정된 제목"), eq("수정된 질문 내용입니다"));
     }
 
     @Test
     @DisplayName("질문 삭제 성공")
-    @WithMockUser
     void deleteQuestion_success() throws Exception {
         long questionId = 1L;
 
         mockMvc.perform(delete("/api/qna/questions/" + questionId)
-                        .sessionAttr("userId", 1L)
-                        .with(csrf()))
+                        .sessionAttr("userId", 1L))
                 .andExpect(status().isOk())
                 .andDo(print());
 
-        verify(questionService).deleteQuestion(1L, questionId);
+        verify(qnaFacade).deleteQuestion(1L, questionId);
     }
 }

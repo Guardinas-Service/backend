@@ -2,14 +2,17 @@ package com.guardians.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guardians.dto.mypage.res.*;
-import com.guardians.service.mypage.MypageService;
+import com.guardians.application.ranking.RankingFacade;
+import com.guardians.exception.GlobalExceptionHandler;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.security.test.context.support.WithMockUser;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -21,18 +24,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(MypageController.class)
-@WithMockUser
+@ExtendWith(MockitoExtension.class)
 class MypageControllerTest {
 
-    @Autowired
+    @Mock
+    private RankingFacade rankingFacade;
+
+    @InjectMocks
+    private MypageController mypageController;
+
     private MockMvc mockMvc;
-
-    @MockBean
-    private MypageService mypageService;
-
-    @Autowired
     private ObjectMapper objectMapper;
+
+    @BeforeEach
+    void setUp() {
+        objectMapper = new ObjectMapper();
+        mockMvc = MockMvcBuilders.standaloneSetup(mypageController)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
 
     @Test
     @DisplayName("마이페이지 프로필 조회 성공")
@@ -44,7 +54,7 @@ class MypageControllerTest {
                 .profileImageUrl("http://example.com/image.jpg")
                 .build();
 
-        when(mypageService.getProfile(anyLong())).thenReturn(profileDto);
+        when(rankingFacade.getProfile(anyLong())).thenReturn(profileDto);
 
         mockMvc.perform(get("/api/users/1"))
                 .andDo(print()) // 👈 추가
@@ -68,7 +78,7 @@ class MypageControllerTest {
                 .solvedList(List.of(solved))
                 .build();
 
-        when(mypageService.getSolvedProblems(anyLong())).thenReturn(dto);
+        when(rankingFacade.getSolvedProblems(anyLong())).thenReturn(dto);
 
         mockMvc.perform(get("/api/users/1/solved"))
                 .andDo(print()) // 👈 추가
@@ -90,7 +100,7 @@ class MypageControllerTest {
                 .bookmarks(List.of(bookmark))
                 .build();
 
-        when(mypageService.getBookmarks(anyLong())).thenReturn(dto);
+        when(rankingFacade.getBookmarks(anyLong())).thenReturn(dto);
 
         mockMvc.perform(get("/api/users/1/bookmarks"))
                 .andDo(print()) // 👈 추가
@@ -116,7 +126,7 @@ class MypageControllerTest {
                 .boards(List.of(board))
                 .build();
 
-        when(mypageService.getBoards(anyLong())).thenReturn(dto);
+        when(rankingFacade.getBoards(anyLong())).thenReturn(dto);
 
         mockMvc.perform(get("/api/users/1/boards"))
                 .andDo(print()) // 👈 추가
@@ -140,7 +150,7 @@ class MypageControllerTest {
                 .reviews(List.of(review))
                 .build();
 
-        when(mypageService.getReviews(anyLong())).thenReturn(dto);
+        when(rankingFacade.getReviews(anyLong())).thenReturn(dto);
 
         mockMvc.perform(get("/api/users/1/reviews"))
                 .andDo(print()) // 👈 추가
@@ -162,7 +172,7 @@ class MypageControllerTest {
                 .userProfileUrl("http://example.com/profile.jpg")
                 .build();
 
-        when(mypageService.getRank(anyLong())).thenReturn(dto);
+        when(rankingFacade.getRank(anyLong())).thenReturn(dto);
 
         mockMvc.perform(get("/api/users/1/rank"))
                 .andDo(print()) // 👈 추가
@@ -182,7 +192,7 @@ class MypageControllerTest {
                 .solvedCount(25)
                 .build();
 
-        when(mypageService.getUserStats(anyLong())).thenReturn(statsDto);
+        when(rankingFacade.getUserStats(anyLong())).thenReturn(statsDto);
 
         mockMvc.perform(get("/api/users/1/stats"))
                 .andDo(print()) // 👈 추가

@@ -19,7 +19,6 @@ The HTTP entry-point layer. Every class is a thin `@RestController` that extract
 | RankingController.java | `/api/ranking` | Global leaderboard/rank endpoints — delegates to `RankingFacade` |
 | BadgeController.java | `/api/users/{userId}/badges` | Badge list (all + earned) — delegates to `BadgeFacade` |
 | JobController.java | `/api/jobs` | Job postings CRUD (admin-gated writes) |
-| HealthCheckController.java | `/api/admin/health` | Exposes `service.admin.HealthCheckService` checks for ArgoCD/Harbor/Grafana/Jenkins |
 
 ## Subdirectories
 None.

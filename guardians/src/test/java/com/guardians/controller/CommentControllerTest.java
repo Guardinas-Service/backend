@@ -1,23 +1,21 @@
 package com.guardians.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.guardians.config.SecurityConfig;
 import com.guardians.dto.board.req.ReqCreateCommentDto;
 import com.guardians.dto.board.req.ReqUpdateCommentDto;
 import com.guardians.dto.board.res.ResCommentListDto;
-import com.guardians.service.board.CommentService;
+import com.guardians.application.board.BoardFacade;
+import com.guardians.exception.GlobalExceptionHandler;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.context.annotation.ComponentScan;
-import org.springframework.context.annotation.FilterType;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
-import org.springframework.security.test.context.support.WithMockUser;
-import org.springframework.session.data.redis.config.annotation.web.http.RedisHttpSessionConfiguration;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
@@ -26,31 +24,33 @@ import java.util.List;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@ActiveProfiles("test")
-@WebMvcTest(controllers = CommentController.class,
-        excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = SecurityConfig.class),
-        excludeAutoConfiguration = RedisHttpSessionConfiguration.class
-)
+@ExtendWith(MockitoExtension.class)
 class CommentControllerTest {
 
-    @Autowired
-    private MockMvc mockMvc;
+    @Mock
+    private BoardFacade boardFacade;
 
-    @Autowired
+    @InjectMocks
+    private CommentController commentController;
+
+    private MockMvc mockMvc;
     private ObjectMapper objectMapper;
 
-    @MockBean
-    private CommentService commentService;
+    @BeforeEach
+    void setUp() {
+        objectMapper = new ObjectMapper();
+        mockMvc = MockMvcBuilders.standaloneSetup(commentController)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
 
     @Test
     @DisplayName("댓글 작성 성공")
-    @WithMockUser
     void createComment_success() throws Exception {
         Long boardId = 1L;
         Long userId = 1L;
@@ -60,17 +60,15 @@ class CommentControllerTest {
         mockMvc.perform(post("/api/boards/{boardId}/comments", boardId)
                         .sessionAttr("userId", userId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request))
-                        .with(csrf()))
+                        .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andDo(print());
 
-        verify(commentService).createComment(eq(userId), eq(boardId), eq("테스트 댓글 내용"));
+        verify(boardFacade).createComment(eq(userId), eq(boardId), eq("테스트 댓글 내용"));
     }
 
     @Test
     @DisplayName("댓글 목록 조회 성공")
-    @WithMockUser
     void getCommentList_success() throws Exception {
         Long boardId = 1L;
         LocalDateTime now = LocalDateTime.now();
@@ -87,7 +85,7 @@ class CommentControllerTest {
 
         List<ResCommentListDto> resultList = Collections.singletonList(commentDto);
 
-        given(commentService.getCommentsByBoard(boardId)).willReturn(resultList);
+        given(boardFacade.getCommentsByBoard(boardId)).willReturn(resultList);
 
         mockMvc.perform(get("/api/boards/{boardId}/comments", boardId))
                 .andExpect(status().isOk())
@@ -98,12 +96,11 @@ class CommentControllerTest {
                 .andExpect(jsonPath("$.result.data[0].userId").value(2L))
                 .andDo(print());
 
-        verify(commentService).getCommentsByBoard(boardId);
+        verify(boardFacade).getCommentsByBoard(boardId);
     }
 
     @Test
     @DisplayName("댓글 수정 성공")
-    @WithMockUser
     void updateComment_success() throws Exception {
         Long boardId = 1L;
         Long commentId = 1L;
@@ -114,28 +111,25 @@ class CommentControllerTest {
         mockMvc.perform(patch("/api/boards/{boardId}/comments/{commentId}", boardId, commentId)
                         .sessionAttr("userId", userId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request))
-                        .with(csrf()))
+                        .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andDo(print());
 
-        verify(commentService).updateComment(eq(userId), eq(commentId), eq("수정된 댓글 내용"));
+        verify(boardFacade).updateComment(eq(userId), eq(commentId), eq("수정된 댓글 내용"));
     }
 
     @Test
     @DisplayName("댓글 삭제 성공")
-    @WithMockUser
     void deleteComment_success() throws Exception {
         Long boardId = 1L;
         Long commentId = 1L;
         Long userId = 1L;
 
         mockMvc.perform(delete("/api/boards/{boardId}/comments/{commentId}", boardId, commentId)
-                        .sessionAttr("userId", userId)
-                        .with(csrf()))
+                        .sessionAttr("userId", userId))
                 .andExpect(status().isOk())
                 .andDo(print());
 
-        verify(commentService).deleteComment(userId, commentId);
+        verify(boardFacade).deleteComment(userId, commentId);
     }
 }

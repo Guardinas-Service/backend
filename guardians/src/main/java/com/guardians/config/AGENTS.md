@@ -14,7 +14,6 @@ All Spring `@Configuration` classes: security/CSRF, CORS, JPA/auditing, async ex
 | JpaConfig.java | Exposes the `EntityManager` as a bean (`@PersistenceContext`) |
 | AsyncConfig.java | `@EnableAsync` — backs `@Async` methods like `EmailVerificationAdapter.sendVerificationCode` |
 | RedisConfig.java | `@EnableRedisHttpSession` — Redis-backed `HttpSession` storage |
-| AppConfig.java | Generic bean config; defines the `RestTemplate` bean used by `service.admin.HealthCheckService` |
 | PasswordEncoderConfig.java | `PasswordEncoder` bean (`BCryptPasswordEncoder`) |
 | S3Config.java | `S3Client` bean built from `AwsS3Properties` (static credentials, region) |
 | AwsS3Properties.java | `@ConfigurationProperties(prefix = "aws.s3")` — binds `aws.s3.*` YAML keys (access-key, secret-key, region, bucket, default-profile-url) |
@@ -39,7 +38,7 @@ Standard `@Configuration` + `@Bean` methods; `@ConfigurationProperties` for type
 ## Dependencies
 
 ### Internal
-Consumed throughout — `SecurityConfig`/`CorsConfig` are framework-level filters; `AwsS3Properties`/`S3Config` feed `infrastructure.s3.S3ServiceImpl`; `AppConfig`'s `RestTemplate` feeds `service.admin.HealthCheckService`.
+Consumed throughout — `SecurityConfig`/`CorsConfig` are framework-level filters; `AwsS3Properties`/`S3Config` feed `infrastructure.s3.S3ServiceImpl`.
 
 ### External
 Spring Security, Spring Session Data Redis, AWS S3 SDK, springdoc-openapi, MapStruct.

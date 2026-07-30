@@ -16,7 +16,7 @@ Outbound port interfaces for the user domain, implemented by `infrastructure.per
 ## For AI Agents
 
 ### Working In This Directory
-Note the near-duplicate `service.auth.EmailVerificationService` (see `../../../service/auth/AGENTS.md`) — that class does NOT implement `EmailVerificationPort` and is believed to be dead/duplicate code predating this refactor.
+The near-duplicate `service.auth.EmailVerificationService` (dead/duplicate code predating this refactor, never implemented this port) was removed 2026-07-30, along with the rest of the residual `com.guardians.service.*` package.
 
 ### Testing Requirements
 No port-level tests; ports are interfaces with no behavior to unit test directly.
