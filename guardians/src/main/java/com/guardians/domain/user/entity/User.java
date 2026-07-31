@@ -47,6 +47,11 @@ public class User {
 
     private LocalDateTime lastLoginAt;
 
+    // 이용약관/개인정보 수집·이용/만 14세 이상 동의를 언제 받았는지에 대한 서버 측 증빙.
+    // 프론트 체크박스 상태만으로는 나중에 "동의를 받았다"는 것을 증명할 수 없다.
+    @Column(nullable = false)
+    private LocalDateTime agreedAt;
+
     @CreatedDate
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -88,13 +93,14 @@ public class User {
     @OneToMany(mappedBy = "user", cascade = CascadeType.REMOVE, orphanRemoval = true)
     private List<WargameLike> wargameLikes = new ArrayList<>();
 
-    public static User create(String username, String email, String password, Role role, String profileImageUrl) {
+    public static User create(String username, String email, String password, Role role, String profileImageUrl, LocalDateTime agreedAt) {
         User user = new User();
         user.username = username;
         user.email = email;
         user.password = password;
         user.role = role;
         user.profileImageUrl = profileImageUrl;
+        user.agreedAt = agreedAt;
 
         UserStats stats = UserStats.builder()
                 .user(user)

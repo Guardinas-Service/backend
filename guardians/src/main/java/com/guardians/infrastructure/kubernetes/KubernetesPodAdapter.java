@@ -79,12 +79,19 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
                 Pod pod = new PodBuilder()
                         .withNewMetadata().withName(podName).addToLabels("app", podName).endMetadata()
                         .withNewSpec()
+                        // 어드민이 지정한(따라서 완전히 신뢰할 수는 없는) 임의의 챌린지 이미지가 이 네임스페이스의
+                        // ServiceAccount 토큰으로 K8s API를 호출하지 못하게 막는다.
+                        .withAutomountServiceAccountToken(false)
                         .withActiveDeadlineSeconds(POD_TTL_SECONDS)
                         .addNewContainer()
                         .withName("main")
                         .withImage(imageName)
                         .withImagePullPolicy("Always")
                         .addNewPort().withContainerPort(8000).endPort()
+                        .withNewSecurityContext()
+                                .withAllowPrivilegeEscalation(false)
+                                .withNewCapabilities().addToDrop("ALL").endCapabilities()
+                        .endSecurityContext()
                         .withNewResources()
                                 .addToLimits("memory", new Quantity("512Mi"))
                                 .addToLimits("cpu", new Quantity("500m"))
@@ -236,14 +243,18 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
                 Pod pod = new PodBuilder()
                         .withNewMetadata().withName(podName).addToLabels("app", podName).endMetadata()
                         .withNewSpec()
+                        .withAutomountServiceAccountToken(false)
                         .withActiveDeadlineSeconds(POD_TTL_SECONDS)
                         .addNewContainer()
                         .withName("main")
                         .withImage(KALI_IMAGE)
                         .addNewPort().withContainerPort(8000).endPort()
                         .withNewSecurityContext()
+                                .withAllowPrivilegeEscalation(false)
                                 .withNewCapabilities()
-                                        .addToAdd("NET_ADMIN")
+                                        .addToDrop("ALL")
+                                        // 정찰 도구(nmap 등)에 필요한 raw socket만 남긴다.
+                                        // NET_ADMIN(라우팅/iptables 조작)은 실제로 필요하지 않아 제거.
                                         .addToAdd("NET_RAW")
                                 .endCapabilities()
                         .endSecurityContext()
@@ -361,9 +372,12 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
         return String.format("svc-%d-%d.%s.svc.cluster.local", userId, wargameId, namespace);
     }
 
-    // 워게임 파드는 ingress만 통제한다. Traefik(공개 URL)과 같은 유저의 Kali만 들여보내고
-    // ns-wargame 안의 나머지 파드는 전부 막아, Traefik을 우회한 직접 파드 접근을 닫는다.
-    // egress는 의도적으로 제한하지 않는다(정책 타입에 Egress를 넣지 않으면 기본 허용).
+    // 워게임 파드는 ingress와 egress를 모두 통제한다. Ingress는 Traefik(공개 URL)과 같은 유저의
+    // Kali만 들여보내고 ns-wargame 안의 나머지 파드는 전부 막아, Traefik을 우회한 직접 파드 접근을 닫는다.
+    // Egress는 DNS 조회만 허용한다 - 어드민이 지정한(따라서 완전히 신뢰할 수는 없는) 챌린지 이미지에서
+    // RCE가 나더라도 169.254.169.254(클라우드 메타데이터), K8s API 서버, 다른 네임스페이스/유저 파드,
+    // 인터넷으로 못 나가게 막기 위함이다. 특정 챌린지가 정말 외부 통신이 필요하면 이 기본값에 대한
+    // 예외를 별도로 둬야 한다.
     private void createNetworkPolicyForWargamePod(KubernetesClient client, Long userId, Long wargameId,
                                                   String namespace, String wargamePodName) {
         NetworkPolicy policy = new NetworkPolicyBuilder()
@@ -375,7 +389,7 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
                 .withPodSelector(new LabelSelectorBuilder()
                         .withMatchLabels(Map.of("app", wargamePodName))
                         .build())
-                .withPolicyTypes("Ingress")
+                .withPolicyTypes("Ingress", "Egress")
                 .addNewIngress()
                 // from 항목을 둘로 나눠야 OR로 평가된다. 한 from 안에 두 셀렉터를 같이 두면
                 // AND가 되어 "kube-system 안에 있는 Kali"라는 존재하지 않는 조건이 된다.
@@ -391,6 +405,15 @@ public class KubernetesPodAdapter implements KubernetesPodPort {
                 .endFrom()
                 .addNewPort().withProtocol("TCP").withPort(new IntOrString(WARGAME_CONTAINER_PORT)).endPort()
                 .endIngress()
+                .addNewEgress()
+                .addNewTo()
+                .withNamespaceSelector(new LabelSelectorBuilder()
+                        .withMatchLabels(Map.of("kubernetes.io/metadata.name", "kube-system"))
+                        .build())
+                .endTo()
+                .addNewPort().withProtocol("UDP").withPort(new IntOrString(53)).endPort()
+                .addNewPort().withProtocol("TCP").withPort(new IntOrString(53)).endPort()
+                .endEgress()
                 .endSpec()
                 .build();
 

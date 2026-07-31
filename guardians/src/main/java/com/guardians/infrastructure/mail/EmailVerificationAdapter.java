@@ -13,12 +13,18 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.Random;
+import java.security.SecureRandom;
 import java.util.concurrent.TimeUnit;
 
 @Service
 @RequiredArgsConstructor
 public class EmailVerificationAdapter implements EmailVerificationPort {
+
+    // 코드 6자리(100000~999999) 전수조사는 90만 가지라, 시도 횟수를 제한해야
+    // 코드 TTL 안에 무차별 대입으로 뚫리지 않는다.
+    private static final int MAX_ATTEMPTS = 5;
+    private static final long CODE_TTL_MINUTES = 5;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final JavaMailSender mailSender;
     private final RedisTemplate<String, String> redisTemplate;
@@ -38,7 +44,9 @@ public class EmailVerificationAdapter implements EmailVerificationPort {
             helper.setText(htmlContent, true);
 
             mailSender.send(message);
-            redisTemplate.opsForValue().set(email, code, 5, TimeUnit.MINUTES);
+            redisTemplate.opsForValue().set(codeKey(email), code, CODE_TTL_MINUTES, TimeUnit.MINUTES);
+            // 새 코드를 보내면 이전 코드에 대한 시도 횟수는 리셋한다.
+            redisTemplate.delete(attemptsKey(email));
 
         } catch (MessagingException e) {
             System.err.println("이메일 전송 실패: " + e.getMessage());
@@ -47,12 +55,34 @@ public class EmailVerificationAdapter implements EmailVerificationPort {
 
     @Override
     public boolean verifyCode(String email, String code) {
-        String storedCode = redisTemplate.opsForValue().get(email);
-        return code.equals(storedCode);
+        Long attempts = redisTemplate.opsForValue().increment(attemptsKey(email));
+        if (attempts != null && attempts == 1L) {
+            redisTemplate.expire(attemptsKey(email), CODE_TTL_MINUTES, TimeUnit.MINUTES);
+        }
+        if (attempts != null && attempts > MAX_ATTEMPTS) {
+            return false;
+        }
+
+        String storedCode = redisTemplate.opsForValue().get(codeKey(email));
+        boolean matched = storedCode != null && storedCode.equals(code);
+        if (matched) {
+            // 재사용/재생 공격 방지: 검증에 성공한 코드는 즉시 폐기한다.
+            redisTemplate.delete(codeKey(email));
+            redisTemplate.delete(attemptsKey(email));
+        }
+        return matched;
+    }
+
+    private String codeKey(String email) {
+        return "verify:code:" + email;
+    }
+
+    private String attemptsKey(String email) {
+        return "verify:attempts:" + email;
     }
 
     private String generateCode() {
-        return String.valueOf(new Random().nextInt(900000) + 100000);
+        return String.valueOf(SECURE_RANDOM.nextInt(900000) + 100000);
     }
 
     private String loadTemplate(String path, String code) {

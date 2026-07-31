@@ -82,4 +82,9 @@ public class SolvedWargameAdapter implements SolvedWargamePort {
     public SolvedWargame save(SolvedWargame solvedWargame) {
         return jpa.save(solvedWargame);
     }
+
+    @Override
+    public SolvedWargame saveAndFlush(SolvedWargame solvedWargame) {
+        return jpa.saveAndFlush(solvedWargame);
+    }
 }

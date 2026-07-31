@@ -7,6 +7,7 @@ import com.guardians.dto.wargame.req.ReqCreateWargameDto;
 import com.guardians.dto.wargame.req.ReqSubmitFlagDto;
 import com.guardians.dto.wargame.req.ReqUpdateReviewDto;
 import com.guardians.dto.wargame.res.*;
+import com.guardians.infrastructure.ratelimit.RateLimiter;
 import com.guardians.util.SessionUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -15,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -24,7 +26,12 @@ import java.util.Map;
 @RequestMapping("/api/wargames")
 public class WargameController {
 
+    // 유저당 1분에 10회 - 정상적인 시행착오는 통과시키면서 flag 무차별 대입은 늦춘다.
+    private static final int SUBMIT_FLAG_MAX_ATTEMPTS = 10;
+    private static final Duration SUBMIT_FLAG_WINDOW = Duration.ofMinutes(1);
+
     private final WargameFacade wargameFacade;
+    private final RateLimiter rateLimiter;
 
     @PostMapping("/admin")
     public ResponseEntity<ResWrapper<?>> createWargame(
@@ -92,6 +99,7 @@ public class WargameController {
             HttpSession session
     ) {
         Long userId = SessionUtil.getRequiredUserId(session);
+        rateLimiter.checkOrThrow("submit-flag:" + userId + ":" + wargameId, SUBMIT_FLAG_MAX_ATTEMPTS, SUBMIT_FLAG_WINDOW);
         ResSubmitFlagDto result = wargameFacade.submitFlag(userId, wargameId, request.getFlag());
         return ResponseEntity.ok(ResWrapper.resSuccess("채점 완료", result));
     }

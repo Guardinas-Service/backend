@@ -184,11 +184,21 @@ public class WargameFacade {
         boolean isCorrect = wargameDomainService.isCorrectFlag(wargameFlag.getFlag(), flag);
 
         if (isCorrect && !solvedWargamePort.existsByUserAndWargame(user, wargame)) {
-            solvedWargamePort.save(SolvedWargame.builder()
-                    .user(user)
-                    .wargame(wargame)
-                    .solvedAt(LocalDateTime.now())
-                    .build());
+            try {
+                solvedWargamePort.saveAndFlush(SolvedWargame.builder()
+                        .user(user)
+                        .wargame(wargame)
+                        .solvedAt(LocalDateTime.now())
+                        .build());
+            } catch (DataIntegrityViolationException e) {
+                // 동시 제출 레이스: 같은 순간의 다른 요청이 먼저 풀이를 기록했다.
+                // 점수/배지를 중복 지급하지 않도록 여기서 정답 응답만 반환한다.
+                return ResSubmitFlagDto.builder()
+                        .correct(true)
+                        .message("정답입니다!")
+                        .build();
+            }
+
             long solvedCount = solvedWargamePort.countByUser(user);
             userStatsPort.updateSolvedCount(user.getId(), solvedCount);
 
@@ -222,11 +232,15 @@ public class WargameFacade {
                     return false;
                 })
                 .orElseGet(() -> {
-                    bookmarkPort.save(Bookmark.builder()
-                            .user(user)
-                            .wargame(wargame)
-                            .createdAt(LocalDateTime.now())
-                            .build());
+                    try {
+                        bookmarkPort.saveAndFlush(Bookmark.builder()
+                                .user(user)
+                                .wargame(wargame)
+                                .createdAt(LocalDateTime.now())
+                                .build());
+                    } catch (DataIntegrityViolationException e) {
+                        // 동시 요청 레이스: 다른 요청이 먼저 북마크를 추가했다. 목표 상태(true)는 이미 달성됐다.
+                    }
                     return true;
                 });
     }
@@ -247,12 +261,17 @@ public class WargameFacade {
                     return false;
                 })
                 .orElseGet(() -> {
-                    wargameLikePort.save(WargameLike.builder()
-                            .user(user)
-                            .wargame(wargame)
-                            .createdAt(LocalDateTime.now())
-                            .build());
-                    wargame.increaseLikeCount();
+                    try {
+                        wargameLikePort.saveAndFlush(WargameLike.builder()
+                                .user(user)
+                                .wargame(wargame)
+                                .createdAt(LocalDateTime.now())
+                                .build());
+                        wargame.increaseLikeCount();
+                    } catch (DataIntegrityViolationException e) {
+                        // 동시 요청 레이스: 다른 요청이 먼저 좋아요를 추가했다(그쪽에서 카운트 증가 처리됨).
+                        // 목표 상태(true)는 이미 달성됐으므로 중복 증가 없이 성공으로 응답한다.
+                    }
                     return true;
                 });
     }
@@ -366,9 +385,11 @@ public class WargameFacade {
 
         String podName = "wargame-" + userId + "-" + wargameId;
         String urlToken = generateUrlToken();
-        kubernetesPodPort.createWargamePod(podName, wargameId, userId, WARGAME_NAMESPACE, urlToken);
-
         LocalDateTime now = LocalDateTime.now();
+
+        // 동시에 들어온 중복 요청이 둘 다 실제 K8s 파드까지 만들어버리는 것을 막기 위해,
+        // (user_id, pod_type) 유니크 제약으로 슬롯을 먼저 선점한 뒤에 파드를 생성한다.
+        // 순서를 바꾸면 레이스에서 진 요청도 이미 고아 파드를 만든 뒤에야 409를 받게 된다.
         RunningPod saved = saveOrConflict(RunningPod.builder()
                 .userId(userId)
                 .podType(PodType.WARGAME)
@@ -378,6 +399,13 @@ public class WargameFacade {
                 .startedAt(now)
                 .expiresAt(now.plus(POD_TTL))
                 .build(), ErrorCode.WARGAME_POD_ALREADY_RUNNING);
+
+        try {
+            kubernetesPodPort.createWargamePod(podName, wargameId, userId, WARGAME_NAMESPACE, urlToken);
+        } catch (RuntimeException e) {
+            runningPodPort.deleteByUserIdAndPodType(userId, PodType.WARGAME);
+            throw e;
+        }
 
         return Map.of(
                 "podName", podName,
@@ -437,9 +465,9 @@ public class WargameFacade {
                 .orElseThrow(() -> new CustomException(ErrorCode.NO_ACTIVE_WARGAME_TARGET));
 
         String urlToken = generateUrlToken();
-        kubernetesPodPort.createKaliPod(userId, WARGAME_NAMESPACE, target.getPodName(), urlToken);
-
         LocalDateTime now = LocalDateTime.now();
+
+        // startWargamePod과 동일한 이유로 K8s 파드 생성보다 DB 슬롯 선점을 먼저 한다.
         RunningPod saved = saveOrConflict(RunningPod.builder()
                 .userId(userId)
                 .podType(PodType.KALI)
@@ -449,6 +477,13 @@ public class WargameFacade {
                 .startedAt(now)
                 .expiresAt(now.plus(POD_TTL))
                 .build(), ErrorCode.KALI_POD_ALREADY_RUNNING);
+
+        try {
+            kubernetesPodPort.createKaliPod(userId, WARGAME_NAMESPACE, target.getPodName(), urlToken);
+        } catch (RuntimeException e) {
+            runningPodPort.deleteByUserIdAndPodType(userId, PodType.KALI);
+            throw e;
+        }
 
         return Map.of(
                 "url", publicUrl(saved.getUrlToken()),

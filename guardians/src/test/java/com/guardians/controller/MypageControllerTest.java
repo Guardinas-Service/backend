@@ -11,6 +11,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -80,7 +81,10 @@ class MypageControllerTest {
 
         when(rankingFacade.getSolvedProblems(anyLong())).thenReturn(dto);
 
-        mockMvc.perform(get("/api/users/1/solved"))
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("userId", 1L);
+
+        mockMvc.perform(get("/api/users/1/solved").session(session))
                 .andDo(print()) // 👈 추가
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.message").value("푼 문제 조회 성공"))
@@ -102,7 +106,10 @@ class MypageControllerTest {
 
         when(rankingFacade.getBookmarks(anyLong())).thenReturn(dto);
 
-        mockMvc.perform(get("/api/users/1/bookmarks"))
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("userId", 1L);
+
+        mockMvc.perform(get("/api/users/1/bookmarks").session(session))
                 .andDo(print()) // 👈 추가
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.message").value("북마크 조회 성공"))
@@ -128,7 +135,10 @@ class MypageControllerTest {
 
         when(rankingFacade.getBoards(anyLong())).thenReturn(dto);
 
-        mockMvc.perform(get("/api/users/1/boards"))
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("userId", 1L);
+
+        mockMvc.perform(get("/api/users/1/boards").session(session))
                 .andDo(print()) // 👈 추가
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.message").value("내 게시글 조회 성공"))
@@ -152,7 +162,10 @@ class MypageControllerTest {
 
         when(rankingFacade.getReviews(anyLong())).thenReturn(dto);
 
-        mockMvc.perform(get("/api/users/1/reviews"))
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("userId", 1L);
+
+        mockMvc.perform(get("/api/users/1/reviews").session(session))
                 .andDo(print()) // 👈 추가
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.message").value("내 리뷰 조회 성공"))
@@ -174,7 +187,10 @@ class MypageControllerTest {
 
         when(rankingFacade.getRank(anyLong())).thenReturn(dto);
 
-        mockMvc.perform(get("/api/users/1/rank"))
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("userId", 1L);
+
+        mockMvc.perform(get("/api/users/1/rank").session(session))
                 .andDo(print()) // 👈 추가
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.message").value("내 랭킹 조회 성공"))

@@ -9,6 +9,7 @@ import com.guardians.dto.user.res.ResCreateUserDto;
 import com.guardians.dto.user.res.ResLoginDto;
 import com.guardians.exception.CustomException;
 import com.guardians.exception.ErrorCode;
+import com.guardians.infrastructure.ratelimit.RateLimiter;
 import com.guardians.util.SessionUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
 
 @RestController
@@ -31,8 +33,13 @@ import java.util.List;
 @Tag(name = "User API", description = "회원가입 및 로그인 관련 API")
 public class UserController {
 
+    // IP당 5분에 10회로 제한 - 정상적인 로그인 재시도는 통과시키면서 크리덴셜 스터핑/무차별 대입은 늦춘다.
+    private static final int LOGIN_MAX_ATTEMPTS = 10;
+    private static final Duration LOGIN_WINDOW = Duration.ofMinutes(5);
+
     private final UserFacade userFacade;
     private final AuthFacade authFacade;
+    private final RateLimiter rateLimiter;
 
     @Operation(summary = "회원가입", description = "유저 정보를 받아 회원가입 처리")
     @PostMapping
@@ -76,8 +83,11 @@ public class UserController {
     @PostMapping("/login")
     public ResponseEntity<ResWrapper<?>> login(
             @RequestBody @Valid ReqLoginDto loginDto,
-            HttpSession session
+            HttpSession session,
+            HttpServletRequest request
     ) {
+        rateLimiter.checkOrThrow("login:" + request.getRemoteAddr(), LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW);
+
         ResLoginDto loginUser = userFacade.login(loginDto.getEmail(), loginDto.getPassword());
         session.setAttribute("userId", loginUser.getId());
         session.setAttribute("role", loginUser.getRole());
@@ -88,8 +98,11 @@ public class UserController {
     @PostMapping("/admin/login")
     public ResponseEntity<ResWrapper<?>> adminLogin(
             @RequestBody @Valid ReqLoginDto loginDto,
-            HttpSession session
+            HttpSession session,
+            HttpServletRequest request
     ) {
+        rateLimiter.checkOrThrow("login:" + request.getRemoteAddr(), LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW);
+
         ResLoginDto loginUser = userFacade.login(loginDto.getEmail(), loginDto.getPassword());
 
         if (Role.valueOf(loginUser.getRole()) != Role.ADMIN) {

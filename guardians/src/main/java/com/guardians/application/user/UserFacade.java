@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -43,12 +44,15 @@ public class UserFacade {
 
         String encodedPw = passwordEncoder.encode(password);
 
+        // 컨트롤러에서 @AssertTrue로 이용약관/개인정보/연령 동의를 이미 검증했다.
+        // 여기서는 그 동의를 "언제 받았는지"만 서버 시각으로 기록한다.
         User user = User.create(
                 username,
                 email,
                 encodedPw,
                 Role.USER,
-                s3Service.getDefaultProfileUrl()
+                s3Service.getDefaultProfileUrl(),
+                LocalDateTime.now()
         );
 
         User saved = userPort.save(user);

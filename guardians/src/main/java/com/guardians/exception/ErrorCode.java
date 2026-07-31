@@ -35,7 +35,10 @@ public enum ErrorCode {
     // 기타 (9000~)
     NOT_LOGGED_IN(9002, "로그인이 되지 않았습니다. 로그인을 해주세요.", HttpStatus.UNAUTHORIZED),
     NOT_VALID_ARGUMENT(9001, "입력 값이 유효하지 않습니다.", HttpStatus.BAD_REQUEST),
-    JOB_NOT_FOUND(9003, "채용 공고를 찾을 수 없습니다.", HttpStatus.NOT_FOUND);
+    JOB_NOT_FOUND(9003, "채용 공고를 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
+    DUPLICATE_REQUEST(9004, "이미 처리된 요청입니다.", HttpStatus.CONFLICT),
+    TOO_MANY_REQUESTS(9005, "요청이 너무 많습니다. 잠시 후 다시 시도해주세요.", HttpStatus.TOO_MANY_REQUESTS),
+    INTERNAL_SERVER_ERROR(9999, "서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요.", HttpStatus.INTERNAL_SERVER_ERROR);
 
 
     private final int code;

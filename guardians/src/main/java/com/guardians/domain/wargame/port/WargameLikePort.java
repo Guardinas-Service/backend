@@ -12,5 +12,6 @@ public interface WargameLikePort {
     boolean existsByUserIdAndWargameId(Long userId, Long wargameId);
     Set<Long> findWargameIdsByUserId(Long userId);
     WargameLike save(WargameLike wargameLike);
+    WargameLike saveAndFlush(WargameLike wargameLike);
     void delete(WargameLike wargameLike);
 }

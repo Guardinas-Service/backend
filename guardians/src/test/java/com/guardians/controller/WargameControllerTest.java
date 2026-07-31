@@ -5,6 +5,7 @@ import com.guardians.dto.wargame.req.ReqSubmitFlagDto;
 import com.guardians.dto.wargame.res.ResSubmitFlagDto;
 import com.guardians.dto.wargame.res.ResWargameListDto;
 import com.guardians.application.wargame.WargameFacade;
+import com.guardians.infrastructure.ratelimit.RateLimiter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,9 @@ class WargameControllerTest {
 
     @Mock
     private WargameFacade wargameFacade;
+
+    @Mock
+    private RateLimiter rateLimiter;
 
     @InjectMocks
     private WargameController wargameController;
