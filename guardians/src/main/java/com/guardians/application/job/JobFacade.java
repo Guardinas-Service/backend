@@ -2,6 +2,7 @@ package com.guardians.application.job;
 
 import com.guardians.domain.job.entity.Job;
 import com.guardians.domain.job.port.JobPort;
+import com.guardians.domain.job.port.WorknetJobItem;
 import com.guardians.domain.user.entity.User;
 import com.guardians.domain.user.port.UserPort;
 import com.guardians.dto.job.res.ResJobDto;
@@ -47,6 +48,31 @@ public class JobFacade {
                 .salary(salary)
                 .deadline(deadline)
                 .sourceUrl(sourceUrl)
+                .isActive(true)
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .build();
+
+        jobPort.save(job);
+    }
+
+    @Transactional
+    public void importExternalJob(WorknetJobItem item) {
+        if (jobPort.existsByExternalId(item.externalId())) {
+            return;
+        }
+
+        Job job = Job.builder()
+                .companyName(item.companyName())
+                .title(item.title())
+                .description(item.title())
+                .location(item.location())
+                .employmentType(item.employmentType())
+                .careerLevel(item.careerLevel())
+                .salary(item.salary())
+                .deadline(item.deadline())
+                .sourceUrl(item.sourceUrl())
+                .externalId(item.externalId())
                 .isActive(true)
                 .createdAt(LocalDateTime.now())
                 .updatedAt(LocalDateTime.now())
