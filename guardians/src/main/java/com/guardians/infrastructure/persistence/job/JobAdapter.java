@@ -26,8 +26,13 @@ public class JobAdapter implements JobPort {
     }
 
     @Override
-    public List<Job> findByIsActiveTrueAndDeadlineAfter(LocalDate now) {
-        return jpa.findByIsActiveTrueAndDeadlineAfter(now);
+    public List<Job> findActiveJobs(LocalDate now) {
+        return jpa.findActiveJobs(now);
+    }
+
+    @Override
+    public boolean existsByExternalId(String externalId) {
+        return jpa.existsByExternalId(externalId);
     }
 
     @Override

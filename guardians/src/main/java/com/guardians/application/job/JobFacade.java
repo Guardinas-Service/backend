@@ -62,7 +62,7 @@ public class JobFacade {
     }
 
     public List<ResJobListDto> getJobList() {
-        return jobPort.findByIsActiveTrueAndDeadlineAfter(LocalDate.now())
+        return jobPort.findActiveJobs(LocalDate.now())
                 .stream()
                 .map(ResJobListDto::fromEntity)
                 .collect(Collectors.toList());
