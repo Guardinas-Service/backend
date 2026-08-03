@@ -37,6 +37,11 @@ public class WargameLikeAdapter implements WargameLikePort {
     }
 
     @Override
+    public WargameLike saveAndFlush(WargameLike wargameLike) {
+        return jpa.saveAndFlush(wargameLike);
+    }
+
+    @Override
     public void delete(WargameLike wargameLike) {
         jpa.delete(wargameLike);
     }

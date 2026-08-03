@@ -14,5 +14,6 @@ public interface BookmarkPort {
     Set<Long> findWargameIdsByUserId(Long userId);
     List<Bookmark> findAllWithWargameByUserId(Long userId);
     Bookmark save(Bookmark bookmark);
+    Bookmark saveAndFlush(Bookmark bookmark);
     void delete(Bookmark bookmark);
 }

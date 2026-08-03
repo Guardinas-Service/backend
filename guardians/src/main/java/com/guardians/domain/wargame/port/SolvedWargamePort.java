@@ -23,4 +23,5 @@ public interface SolvedWargamePort {
     List<Object[]> countSolvedCountByUser();
     boolean checkSolved7DaysInARow(Long userId);
     SolvedWargame save(SolvedWargame solvedWargame);
+    SolvedWargame saveAndFlush(SolvedWargame solvedWargame);
 }

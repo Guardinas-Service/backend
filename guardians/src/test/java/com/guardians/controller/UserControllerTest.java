@@ -9,6 +9,7 @@ import com.guardians.dto.user.res.ResLoginDto;
 import com.guardians.exception.GlobalExceptionHandler;
 import com.guardians.application.auth.AuthFacade;
 import com.guardians.application.user.UserFacade;
+import com.guardians.infrastructure.ratelimit.RateLimiter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,9 @@ class UserControllerTest {
     @Mock
     private AuthFacade authFacade;
 
+    @Mock
+    private RateLimiter rateLimiter;
+
     @InjectMocks
     private UserController userController;
 
@@ -67,6 +71,9 @@ class UserControllerTest {
         requestDto.setUsername("tester");
         requestDto.setEmail("test@example.com");
         requestDto.setPassword("password123");
+        requestDto.setAgreedTerms(true);
+        requestDto.setAgreedPrivacy(true);
+        requestDto.setAgreedAge(true);
 
         ResCreateUserDto expectedResponse = ResCreateUserDto.builder()
                 .id(1L)

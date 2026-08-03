@@ -43,6 +43,11 @@ public class BookmarkAdapter implements BookmarkPort {
     }
 
     @Override
+    public Bookmark saveAndFlush(Bookmark bookmark) {
+        return jpa.saveAndFlush(bookmark);
+    }
+
+    @Override
     public void delete(Bookmark bookmark) {
         jpa.delete(bookmark);
     }

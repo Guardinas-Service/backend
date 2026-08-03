@@ -91,6 +91,56 @@ app:
     #   dev:  https://dev.도메인.com
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
 
+worknet:
+  base-url: http://openapi.work.go.kr/opi/opi/opia/wantedApi.do
+  auth-key: ${WORKNET_AUTH_KEY:}
+  import-config:
+    keywords:
+      - 정보보안
+      - 모의해킹
+      - 화이트해커
+      - 침해대응
+      - 보안관제
+      - 취약점진단
+      - 시큐어코딩
+      - 정보보호
+      - 보안엔지니어
+      - 보안컨설턴트
+      - 개인정보보호
+      - 악성코드분석
+      - 디지털포렌식
+      - SOC분석
+      - 모의침투
+      - 백엔드개발자
+      - 프론트엔드개발자
+      - 풀스택개발자
+      - 소프트웨어엔지니어
+      - 웹개발자
+      - 앱개발자
+      - 서버개발자
+      - 자바개발자
+      - 파이썬개발자
+      - React개발자
+      - iOS개발자
+      - 안드로이드개발자
+      - 클라우드엔지니어
+      - AWS
+      - Azure
+      - GCP
+      - 클라우드아키텍트
+      - DevOps
+      - 인프라엔지니어
+      - SRE
+      - 쿠버네티스
+      - 도커
+      - IT
+      - 시스템엔지니어
+      - 네트워크엔지니어
+      - 데이터엔지니어
+      - 데이터베이스관리자
+      - QA엔지니어
+      - 시스템관리자
+
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
